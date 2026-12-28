@@ -6,7 +6,7 @@
  @media(max-width:480px){.qgr-return span{display:none}}
  @media print{.qgr-return{display:none}}
  </style></head><body class="note" data-qgr="parallel"><div class="qgr-return"><a href="index.html">←  Qwen3-30B-A3B 专题</a><span>vLLM-GR   /   Ascend 950DT</span></div><main>
- <div class="eyebrow">vLLM-GR   /   2026.12.28   /   已验证方案</div><h1>长序列与 Beam 的四卡分片方案</h1><article><p><strong>未命中时，四卡把有约束搜索的平均时延从三卡的 195.993 ms 降到 159.085 ms。</strong> 两组使用不同的卡和时段。这个数字比较了整套配置，单项改动的收益需要看同卡 ABBA 对照。</p>
+ <div class="eyebrow">vLLM-GR   /   2026.12.28   /   四卡实测与待验证优化</div><h1>长序列与 Beam 的四卡分片方案</h1><article><p><strong>未命中时，四卡把有约束搜索的平均时延从三卡的 195.993 ms 降到 159.085 ms。</strong> 两组使用不同的卡和时段。这个数字比较了整套配置，单项改动的收益需要看同卡 ABBA 对照。</p>
 <p>每张卡保留完整 BF16 权重。四个进程协作处理同一条请求，预填充按输入页切分，解码按 Beam 切分。以下结果来自 vLLM-GR 的专项实验版本，基线提交为 <code>dc99b2566aaa</code>。</p>
 <h2>如何分配 10,240 个输入位置和 128 条 Beam</h2>
 <div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
@@ -56,6 +56,42 @@
 </tbody>
 </table>
 </div><p>固定 80 页、每页 128 行。各 rank 通过 HCCL 归集 K/V 平面并按逆序表恢复全局页序。每个 rank 各处理 32 个 Beam，合并后为完整 128 行。对照版启用下文的 A、B、C 三项改动，优化版再启用 H。两版的代码差异只涉及 cp_adapter.py 和新增的 packed_rows.py。优化版在 0–46 层合并 rank 1、2 的多目标修正，单目标分片保留原处理。最后一层各 rank 先发布 K/V，由 rank 0 完成最后 192 行查询和最终单行输出。</p>
+<h2 id="prefill">Prefill 如何切分输入，融合能省下什么</h2>
+<p><a href="four-device-prefill-zh.svg"><img src="four-device-prefill-zh.svg" alt="四卡对称分配 80 页。Rank 0 配对第 0–9 页和 70–79 页，其他进程由外向内配对。"></a></p>
+<p><strong>缓存未命中时</strong>，越靠后的查询需要读越多历史位置。每卡各取前后两组，每组 10 页，均衡因果注意力的计算量。第 0–46 层先投影 K/V，再一边通过 AllGather 汇集完整前缀，一边计算本地 Q。按原页序恢复 K/V 后，各卡只计算本地查询的注意力、输出投影与 MoE。</p>
+<p><strong>最后一层</strong>仍由四卡提供 K/V。Rank 0 计算最后 192 行查询的注意力，只把最后一行送入 MoE，再把末行隐藏状态共享给其他卡。<strong>缓存命中时</strong>，每卡复用 79 页，各自处理剩余 128 个 token。</p>
+<p><strong>待验证的 Prefill 融合</strong>位于 MoE 路径。W13 为每个 token 与专家的组合生成 gate 和 up，两个向量各有 768 个元素。现有实现先写回显存，再由 SwiGLU 读回。计划让 W13 在片上直接完成 SiLU(gate) × up，只写出供 W2 使用的 768 维结果。保留 BF16 舍入点，比较从 W13 到重排结束的<a href="proposals.html#B">完整耗时</a>。<a href="prefill-abba.html">单卡已测的 QKV、Q/K 归一化与 RoPE 融合</a>位于注意力路径。</p>
+<h2 id="decode">Decode 如何切分 Beam，还能优化什么</h2>
+<p><strong>第 1 个 token 由 Prefill 选出。Decode 优化针对生成第 2、3 个 token 的两次前向计算。</strong> 有约束、缓存未命中的四卡采样中，两次合计约 35 ms。</p>
+<p><a href="four-device-decode-zh.svg"><img src="four-device-decode-zh.svg" alt="四卡各处理 32 条父 Beam。汇集后缀 KV 与隐藏状态，按全局得分筛选。父 Beam 70 的两个子项可分属 Rank 0 和 Rank 3。"></a></p>
+<ol>
+<li><strong>分配计算。</strong> 每卡保留完整前缀 KV，计算 32 条父 Beam 的 48 层注意力和 MoE。每条 Beam 单独维护已生成 token 的后缀 KV。</li>
+<li><strong>恢复全局顺序。</strong> 每次跑完 48 层后做两次 AllGather，先按父编号汇集后缀 KV，再汇集 128 行隐藏状态。完整前缀留在各卡。</li>
+<li><strong>全局选优。</strong> 各卡对全部子项应用搜索约束，按累计得分保留相同的 128 条。每卡负责的 32 条只限定计算量。首次解码后按入选父编号重排后缀。例如，父 Beam 70 的两条子序列可以分别落在下轮的第 5 和第 114 号位置。</li>
+</ol>
+<h3>两个待验证的算子改动</h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
+<thead>
+<tr>
+<th>优化点</th>
+<th style="text-align:right">Rank 0 两次解码合计</th>
+<th>计划如何改</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="proposals.html#C">MoE 分组矩阵乘</a></td>
+<td style="text-align:right">13.22 ms</td>
+<td>每卡每层 32 条 Beam 各选 8 个专家，256 行分到 128 个专家。用实际行数选择小矩阵分块，跳过空组。</td>
+</tr>
+<tr>
+<td><a href="proposals.html#E">XAttention</a></td>
+<td style="text-align:right">10.87 ms</td>
+<td>现在各 Beam 已共享前缀存储。进一步让 2 或 4 条 Beam 共用一次读入片上的 KV 分块，分别计算注意力权重，保留各自后缀。</td>
+</tr>
+</tbody>
+</table>
+</div><p>上述时间是单个进程的算子采样，不能跨卡相加。<strong>两次 Decode 合计 25 ms 是实验目标。</strong> 即使省下 10 ms，按约 159 ms 的正式基线估算，端到端仍约 149 ms。达到 <a href="profile.html#latency-target">100 ms 目标</a>还需同时优化 Prefill。每项改动都要核对有序候选、父编号和累计分数，再关闭 profiling 做 ABBA 对照。</p>
 <h2>四项改动如何配合</h2>
 <h3>A　保持输出逐位一致的长序列与 Beam 分片</h3>
 <p>将 80 页配对分给四个进程。每层恢复真实 K/V 页，按原归约边界修正注意力和 O 投影。两次解码按父 Beam 分片，同步稠密后缀缓存，沿用 GR 的筛选和重排。</p>

@@ -17,6 +17,7 @@
 <h1>Qwen3-30B-A3B<span>推理性能分析与优化方案</span></h1>
 <p>有约束搜索、前缀缓存未命中时，四卡把平均时延从 432.38 ms 降到 <strong>153.92 ms</strong>。复用 10,112 个前缀 token 后，四卡降到 <strong>62.27 ms</strong>。未命中场景仍高于 100 ms 目标。</p>
 <div class="method">输入 10,240 tokens · Batch 1 · Beam 128 × 3 步 · BF16 整图</div>
+<div class="guide"><a href="parallel.html#prefill">Prefill 切分与融合</a><a href="parallel.html#decode">Decode 切分与优化</a><a href="profile.html#latency-target">100 ms 时延预算</a></div>
 </div>
 <figure>
 <figcaption>有约束搜索的平均请求时延 <small>（ms）</small></figcaption>
@@ -48,9 +49,9 @@
 <section id="design">
 <div class="group"><div class="eyebrow">03 &nbsp; / &nbsp; DESIGN</div><h2>优化方案</h2><p>前两篇说明已实测的改动。最后一篇列出待验证的实验和通过条件。</p></div>
 <div class="entries">
-<a href="parallel.html"><b>四卡如何协作处理一条请求</b><span>逐进程说明输入页分配、Beam 分片、KV 通信和注意力修正，比较单请求时延与名义卡时。</span></a>
-<a href="rfc-1360.html"><b>单卡推理的五项优化设计 · RFC #1360</b><span>英文原文节选与设计图。涵盖旋转位置编码、Q/K 布局、末层 MoE、Attention 和 QKV 投影融合。</span></a>
-<a href="proposals.html"><b>待验证的七项算子优化实验</b><span>四卡优先检查 rank 0 的 Attention 修正，单卡优先验证 W13 与 SwiGLU 融合。逐项给出实验变量、验收与回退方法。</span></a>
+<a href="parallel.html"><b>四卡如何协作处理一条请求</b><span>图解 Prefill 的前后页配对和 Decode 的 Beam 分片，说明如何全局选出 128 条候选。</span></a>
+<a href="rfc-1360.html"><b>单卡优化与四卡并行设计 · RFC #1360</b><span>英文原文节选与设计图。包含单卡五项改动、缓存命中和未命中时延、四卡并行与 100 ms 预算。</span></a>
+<a href="proposals.html"><b>待验证的七项算子优化实验</b><span>从 Prefill 的注意力修正和 W13 融合，到 Decode 的小矩阵 GMM 与前缀 KV 复用，逐项说明验收和回退方法。</span></a>
 </div></section>
 </main>
 <footer><span>Qwen3-30B-A3B · 离线合成输入，结果仅适用于各文所列配置。</span><a href="#top">返回顶部 ↑</a></footer>

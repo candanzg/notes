@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Qwen3 单卡推理的五项优化设计 · Qwen3-30B-A3B</title><link rel="stylesheet" href="notes.css"><style>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Qwen3 单卡优化与四卡并行设计 · Qwen3-30B-A3B</title><link rel="stylesheet" href="notes.css"><style>
  .qgr-return{display:flex;align-items:center;justify-content:space-between;gap:12px;width:auto;margin:0;padding:10px max(16px,calc((100% - 1120px)/2));background:#0b293e;color:#b1c8d6;font:500 13px/1.6 system-ui,'Microsoft Yahei',sans-serif;letter-spacing:0;border-bottom:1px solid #274657}
  .qgr-return a,.qgr-return a:visited{color:#fff;font-size:13px;font-weight:600;letter-spacing:0;text-decoration:none;padding:0;border:none;background:none;line-height:1.6}
  .qgr-return a:hover,.qgr-return a:focus-visible{color:#8ce8d5;text-decoration:underline}
  @media(max-width:480px){.qgr-return span{display:none}}
  @media print{.qgr-return{display:none}}
  </style></head><body class="note" data-qgr="rfc-1360"><div class="qgr-return"><a href="index.html">←  Qwen3-30B-A3B 专题</a><span>vLLM-GR   /   Ascend 950DT</span></div><main>
- <div class="eyebrow">RFC #1360   /   2026.12.27   /   英文原文节选</div><h1>Qwen3 单卡推理的五项优化设计</h1><article lang="en"><p><strong>单卡优化设计。</strong> <a href="https://github.com/vllm-project/vllm-gr/issues/1360" rel="noreferrer noopener">RFC #1360</a> 的方案与效果节选。完整的 <a href="benchmark.html">64 场景基线</a>和<a href="prefill-abba.html">逐项验证结果</a>可单独查看。</p>
+ <div class="eyebrow">RFC #1360   /   950DT   /   英文原文节选</div><h1>Qwen3 单卡优化与四卡并行设计</h1><article lang="en"><p><a href="https://github.com/vllm-project/vllm-gr/issues/1360" rel="noreferrer noopener">RFC #1360</a> 收录单卡五项改动、四卡分片和 100 ms 目标预算。可查看<a href="parallel.html#prefill">中文切分图</a>、<a href="parallel.html#decode">解码优化</a>、 <a href="benchmark.html">64 场景基线</a>和<a href="prefill-abba.html">逐项验证结果</a>。</p>
 <p>For Qwen3-30B-A3B generating three tokens from a 10,240-token prompt, the first forward pass takes about <strong>409 ms of a 483 ms request</strong> in a separate device-event run. There are only two decode passes. That makes prefill the main opportunity to reduce <strong>end-to-end (E2E) beam search latency</strong>. In particular, the last transformer layer computes outputs for thousands of query positions although the caller requests logits for just one position.</p>
 <p>The goal is to preserve the full prefix KV cache, ordered beams, scores and graph replay while reducing redundant work. The metric is offline wall time from the call to <code>GRLLM.beam_search</code> through device synchronization, including output handling. It excludes tokenization, network and serving queues.</p>
 <h2>Five changes in the inference path</h2>
@@ -96,4 +96,203 @@
 </tbody>
 </table>
 </div><p><strong>Scope of the result.</strong> The improvement covers the four measured long-prompt, batch-1 cache misses. The 4.721% four-step and 4.417% five-step results use independent baselines. They do not establish that one configuration consistently beats the other, or that all 64 scenarios have the same gain.</p>
+<h2>Four-device results and the 100 ms target</h2>
+<p><strong>Four Ascend 950DT devices averaged about 159 ms per request in BF16. Getting below 100 ms requires cutting about 59 ms (37%).</strong> The workload was Qwen3-30B-A3B, 10,240 input tokens, batch 1, beam width 128 for all three steps, full graph replay and a prefix-cache miss.</p>
+<p>Each device held the full weights and processed 2,560 input positions and 32 beams of the same request. The earlier single-device figures are for context. The four-device comparison includes additional hardware and is separate from the five changes above.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
+<thead>
+<tr>
+<th>Search</th>
+<th style="text-align:right">Earlier single-device mean</th>
+<th style="text-align:right">Four-device mean</th>
+<th style="text-align:right">Four-device P99</th>
+<th style="text-align:right">Gap to 100 ms</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Constrained</td>
+<td style="text-align:right">442.86 ms</td>
+<td style="text-align:right">159.08 ms</td>
+<td style="text-align:right">164.06 ms</td>
+<td style="text-align:right">59.08 ms</td>
+</tr>
+<tr>
+<td>Unconstrained</td>
+<td style="text-align:right">458.60 ms</td>
+<td style="text-align:right">158.88 ms</td>
+<td style="text-align:right">164.78 ms</td>
+<td style="text-align:right">58.88 ms</td>
+</tr>
+</tbody>
+</table>
+</div><p>The <a href="abba.html">four-device ABBA test</a> used fresh processes, 10 warm-ups and 500 timed requests per round with profiling off. The table pools B₁ and B₂ in A₁ → B₁ → B₂ → A₂ order (1,000 requests per mode). Timing spans the earliest start to the latest completion across ranks. All ordered beams and cumulative scores matched their BF16 references.</p>
+<h3>Single-device and four-device latency by cache state</h3>
+<p><strong>Four devices reduced mean latency by 64.33–64.40% on a prefix miss and 22.36–22.51% on a hit.</strong> Across both search modes and device counts, all 400 hits finished below 100 ms. All 400 misses exceeded 100 ms. The 100 ms target applies to misses.</p>
+<p>In a separate run, we paired the same 100 prompts across one and four Ascend 950DT devices for each search mode. Each configuration ran 10 warm-ups and 100 timed requests with profiling off (800 timed requests total). We kept BF16, full graph replay, batch 1, 10,240 input tokens and beam width 128 for all three steps. Each prompt ran first with zero cached tokens, then with 10,112 cached tokens and 128 tokens left to process. All latencies below are in milliseconds. These samples are separate from the ABBA results above.</p>
+<p><strong>Constrained search</strong></p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
+<thead>
+<tr>
+<th>Cache</th>
+<th style="text-align:right">1 NPU mean</th>
+<th style="text-align:right">1 NPU P99</th>
+<th style="text-align:right">4 NPU mean</th>
+<th style="text-align:right">4 NPU P99</th>
+<th style="text-align:right">Mean reduction</th>
+<th style="text-align:right">Speedup</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Miss</td>
+<td style="text-align:right">432.38</td>
+<td style="text-align:right">436.94</td>
+<td style="text-align:right"><strong>153.92</strong></td>
+<td style="text-align:right">157.84</td>
+<td style="text-align:right">64.40%</td>
+<td style="text-align:right">2.81×</td>
+</tr>
+<tr>
+<td>Hit</td>
+<td style="text-align:right">80.36</td>
+<td style="text-align:right">82.04</td>
+<td style="text-align:right"><strong>62.27</strong></td>
+<td style="text-align:right">63.86</td>
+<td style="text-align:right">22.51%</td>
+<td style="text-align:right">1.29×</td>
+</tr>
+</tbody>
+</table>
+</div><p><strong>Unconstrained search</strong></p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
+<thead>
+<tr>
+<th>Cache</th>
+<th style="text-align:right">1 NPU mean</th>
+<th style="text-align:right">1 NPU P99</th>
+<th style="text-align:right">4 NPU mean</th>
+<th style="text-align:right">4 NPU P99</th>
+<th style="text-align:right">Mean reduction</th>
+<th style="text-align:right">Speedup</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Miss</td>
+<td style="text-align:right">430.74</td>
+<td style="text-align:right">439.15</td>
+<td style="text-align:right"><strong>153.64</strong></td>
+<td style="text-align:right">156.48</td>
+<td style="text-align:right">64.33%</td>
+<td style="text-align:right">2.80×</td>
+</tr>
+<tr>
+<td>Hit</td>
+<td style="text-align:right">80.05</td>
+<td style="text-align:right">83.87</td>
+<td style="text-align:right"><strong>62.15</strong></td>
+<td style="text-align:right">64.78</td>
+<td style="text-align:right">22.36%</td>
+<td style="text-align:right">1.29×</td>
+</tr>
+</tbody>
+</table>
+</div><p>Each row compares four devices with one at the same cache state. Speedup is the single-device mean divided by the four-device mean. P99 uses linear interpolation over the 100 timed requests in each configuration.</p>
+<p><strong>Output check.</strong> At a fixed cache state, all 400 single-device and four-device pairs produced identical ordered beams and cumulative scores. When switching from miss to hit, the first-ranked sequence stayed the same for 92 of 100 constrained prompts and 97 of 100 unconstrained prompts.</p>
+<p><a href="cache.html">Full comparison and methodology</a> · <a href="cache.csv">Download all eight results as CSV</a></p>
+<h3>How four NPUs share one request</h3>
+<p><strong>Prefill splits prompt positions. Decode splits parent beams.</strong> Each process (rank) holds the full BF16 model on one NPU with tensor parallel size 1. A separate four-rank HCCL group exchanges the state needed for a single search. The experimental implementation uses the same split for constrained and unconstrained search. All indices below start at zero.</p>
+<h4>Prefill — pair early and late pages</h4>
+<p><a href="four-device-prefill.svg"><img src="four-device-prefill.svg" alt="The 80 prompt pages form eight groups of ten. Rank 0 pairs pages 0–9 with 70–79, rank 1 pairs 10–19 with 60–69, rank 2 pairs 20–29 with 50–59, and rank 3 pairs 30–39 with 40–49. Each layer gathers K/V while computing local queries."></a></p>
+<p>On a <strong>cache miss</strong>, later queries attend to longer prefixes. Pairing an early range with a late one balances causal attention work across the four ranks. Each rank processes 20 pages × 128 tokens = <strong>2,560 positions</strong> and keeps the original position IDs.</p>
+<ol>
+<li><strong>Layers 0–46.</strong> Each rank projects its local keys and values, starts an HCCL AllGather, then projects its queries while the transfer runs. Once all K/V shards arrive, the rank restores global page order in its paged cache. It runs causal attention, the output projection and MoE on its own rows. Each query sees exactly the prefix allowed by its original position.</li>
+<li><strong>Layer 47.</strong> All four ranks still contribute K/V. Rank 0 owns the end of the prompt, so it alone runs attention for the final 192 queries and MoE for the last row. An AllGather makes rank 0’s final hidden row available to every rank. Each rank uses it to select the same 128 first-token beams.</li>
+</ol>
+<p>On a <strong>cache hit</strong> in the comparison above, each rank reuses the first 79 pages (10,112 tokens) and replays the same 128-token final page locally. The four-way split of the full prompt applies only to misses.</p>
+<h4>Decode — divide the work and keep one global beam</h4>
+<p><a href="four-device-decode.svg"><img src="four-device-decode.svg" alt="Ranks 0 through 3 process parent slots 0–31, 32–63, 64–95 and 96–127. Each decode pass gathers suffix KV and hidden states before selecting the global top 128. Children of one parent can move to different ranks."></a></p>
+<p>Prefill has already selected token 1. <strong>Decode 1 produces token 2 and Decode 2 produces token 3.</strong> Both passes follow the same sequence.</p>
+<ol>
+<li><strong>Run 32 parents per rank.</strong> Rank <code>r</code> takes the current beam slots <code>32r</code> through <code>32r + 31</code>. It runs all 48 layers locally. The beams share the full prompt KV on that rank, and each beam updates its own generated-token history (suffix KV).</li>
+<li><strong>Gather after the layer loop.</strong> The first AllGather restores the suffix KV for all 128 parents in parent order. The second restores all 128 final hidden rows. The full prompt KV stays in place during decode.</li>
+<li><strong>Select across all parents.</strong> Each rank computes logits from the same hidden rows, applies any search constraints and keeps the same 128 highest-scoring continuations by cumulative score. The 32-row split sets the compute load. A rank has no quota of winning children.</li>
+</ol>
+<p>After Decode 1, GR reorders suffix KV using the selected parent indices. For example, two children of parent 70 on rank 2 could take slots 5 and 114. Ranks 0 and 3 can both read the correct history on the next pass because each already has parent 70’s KV. Decode 2 returns the final 128 ordered triples and scores.</p>
+<h3>Where the time needs to come from</h3>
+<p><a href="profile.html">Separate profiling runs</a> put prefill alone at roughly 114 ms and the two decode passes at about 35 ms combined. With everything else unchanged, prefill would have to get roughly twice as fast. One <strong>proposed budget</strong> spreads the work across all three stages.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
+<thead>
+<tr>
+<th>Stage</th>
+<th style="text-align:right">Approximate current time</th>
+<th style="text-align:right">Target budget</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Prefill</td>
+<td style="text-align:right">114 ms</td>
+<td style="text-align:right">65 ms</td>
+</tr>
+<tr>
+<td>Two decode passes</td>
+<td style="text-align:right">35 ms</td>
+<td style="text-align:right">25 ms</td>
+</tr>
+<tr>
+<td>Work outside the graphs</td>
+<td style="text-align:right">10 ms</td>
+<td style="text-align:right">8 ms</td>
+</tr>
+<tr>
+<td><strong>End to end</strong></td>
+<td style="text-align:right"><strong>159 ms</strong></td>
+<td style="text-align:right"><strong>98 ms</strong></td>
+</tr>
+</tbody>
+</table>
+</div><p>The 10 ms estimate is the residual against the rounded unprofiled mean. Profiling adds overhead, so these figures are for planning. The 98 ms total remains unverified.</p>
+<h3>Five optimization priorities</h3>
+<div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
+<thead>
+<tr>
+<th>Priority</th>
+<th>Area</th>
+<th>Experiment and success criterion</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P0</td>
+<td>Prefill attention</td>
+<td>Tune causal tiling for the 10K prompt. Rank 0 was last to make KV available at 140 of 141 synchronization points after layer 0. Recompute only the 16 query rows requiring correction while preserving the original reduction order. Check that the next layer starts earlier.</td>
+</tr>
+<tr>
+<td>P0</td>
+<td>MoE grouped matrix multiplication</td>
+<td>Fuse the gate/up projection (W13) with SwiGLU while preserving BF16 rounding. Select tiles using measured token counts per expert. Time the entire path through the down projection and output reordering.</td>
+</tr>
+<tr>
+<td>P0</td>
+<td>Mixed precision</td>
+<td>Test MXFP8 for experts and dense projections and quantized prefill attention separately. Restore sensitive layers to BF16 and check the full beam ordering and scores after each change.</td>
+</tr>
+<tr>
+<td>P1</td>
+<td>Parallelism</td>
+<td>Compare the current context-parallel split with selective tensor or expert parallelism. Overlap KV exchange with computation. Include redistribution and synchronization when timing the slowest rank.</td>
+</tr>
+<tr>
+<td>P1</td>
+<td>Decode</td>
+<td>Specialize GMM for small expert groups and let two or four beams reuse a loaded prefix KV tile inside the attention kernel. Preserve each beam’s suffix and parent mapping. Measure both decode passes together.</td>
+</tr>
+</tbody>
+</table>
+</div><p><strong>What would prefill fusion save?</strong> In this BF16 run, the MoE gate and up projections (W13) write two 768-element vectors to device memory for each token–expert pair. A separate SwiGLU kernel reads both back to compute <code>SiLU(gate) × up</code>. The proposed fused kernel would keep both vectors on chip, preserve the BF16 rounding points and write only the 768-element activation needed by the down projection (W2). This is a proposed experiment. The optional fusion measured in step 5 above combines the attention QKV projection, Q/K RMSNorm and RoPE.</p>
+<p><strong>The fastest mixed-precision pilot still failed the output check.</strong> In a short in-process ABAB test with 48 distinct inputs per mode and two timed observations per input per version, the candidate averaged <strong>108.40 ms constrained</strong> and <strong>109.52 ms unconstrained</strong>. For constrained search, the first-ranked sequence matched BF16 on only <strong>29 of 48 inputs</strong>. No input in either mode matched the full ordered candidate list and all scores. We excluded this candidate from the BF16 results and did not advance it to the full ABBA test.</p>
+<p><strong>Next step.</strong> For BF16, prioritize prefill attention and MoE together. Even halving the time spent in the main attention kernel and both expert matrix multiplications on every rank would save about 37 ms under ideal scaling, leaving about 22 ms to find elsewhere. Mixed precision came closest to 100 ms, but would need to recover output equivalence and cut a further 8–10 ms. Recheck both search modes with profiling off, require both ABBA pairs to improve and reject any output drift, graph fallback or sustained P99 regression.</p>
+<p><a href="parallel.html">Four-device design</a> · <a href="operator-analysis.html">Operator measurements</a> · <a href="proposals.html">Seven proposed experiments and validation criteria</a></p>
 </article><div class="related"><a href="prefill-abba.html">五项改动的 ABBA 验证</a> <a href="prefill.html">Prefill 与 MoE 分析</a> <a href="https://github.com/vllm-project/vllm-gr/issues/1360" rel="noreferrer noopener">GitHub RFC #1360 ↗</a> </div></main></body></html>

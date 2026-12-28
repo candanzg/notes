@@ -10,6 +10,8 @@
 <p><strong>读数约定</strong>　层号 0–47，rank 指进程。表中 ms 默认表示三条采样的每请求均值。单卡统计主计算流，四卡同时核对四个 rank 和每层同步边界。任何一张卡上的算子总时长仅表示该卡的工作量。不能跨卡相加，也不能将通信重叠区、AIC、AIV 或嵌套的 CPU 时间叠加成端到端耗时。文中的预算均为实验筛选条件，未证明能省下相应时间。</p>
 <p><strong>执行顺序</strong>　四卡先测 rank 0 的 FIA 修正，再测 O 投影修正。单卡先评估 W13 与 SwiGLU。Decode 先采真实组长，确认收益空间后再开发内核。下文优先级按各阶段内部排序。单卡与四卡的同一物理设备在这两次采样中的 AI Core 频率不同，跨场景时长还受到时钟影响。正式验证时记录每段频率和温度，不按卡数直接外推加速比。</p>
 <p><strong>版本</strong>　GR 源码以 <code>vllm_gr/platforms/npu/</code> 为根目录，提交 <code>dc99b2566aaa2acc327f09ccf4dac207b9b18a0b</code>。CP 文件和行号对应采集时的四卡实验版本。</p>
+<p><strong>Prefill 算子融合</strong>　MoE 的 W13 为每个 token 与专家的组合输出 gate、up 两个 768 维向量。计划在片上直接完成 SwiGLU，计算 SiLU(gate) × up，只把一个 768 维向量交给 W2。要保留 BF16 舍入点，检查从 W13 到输出重排的全程耗时。已测的单卡 QKV、Q/K 归一化与 RoPE 融合属于注意力路径。</p>
+<p><strong>Decode 优化</strong>　首个 token 由 Prefill 选出，接下来两次解码生成第 2、3 个 token。四卡已按每卡 32 条父 Beam 分工，每轮仍按全局得分选出 128 条。两次解码约 35 ms，Rank 0 的专家矩阵乘合计 13.22 ms，XAttention 合计 10.87 ms。下一步按真实专家行数挑选 GMM 分块、跳过空组，并让 2 或 4 条 Beam 复用一次读入片上的前缀 KV 分块。保留各自的注意力归一化、后缀 KV 和父编号。两次解码合计 25 ms 是待验证预算。</p>
 <div class="toc" id="topics"><a href="#A">P0 · 四卡 Attention</a><a href="#B">P0 · W13 与 SwiGLU</a><a href="#F">P1 · 单卡末层</a><a href="#C">P0 · Decode GMM</a><a href="#E">P1 · XAttention</a><a href="#D">P1 · O 投影</a><a href="#G">P2 · 首次执行</a><a href="#verify">验收与回退</a></div><h2>从单卡到四卡，先确定能缩短哪段时间</h2>
 <div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
 <thead>
