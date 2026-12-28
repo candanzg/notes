@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="722" viewBox="0 0 1040 722" font-family="Segoe UI, Arial, sans-serif" style="font-variant-numeric:tabular-nums; background:white"><title>Keep the full prefix, compute fewer final outputs</title>
+<rect x="0" y="0" width="1040" height="722" fill="#FFFFFF" rx="0" stroke="none" stroke-width="1"/>
+<rect x="1" y="1" width="1038" height="720" fill="#FFFFFF" rx="18" stroke="#D8E5EC" stroke-width="2"/>
+<rect x="28" y="22" width="9" height="17" fill="#038579" rx="3" stroke="none" stroke-width="1"/>
+<text x="48" y="36" font-size="16" fill="#046D62" font-weight="700" text-anchor="start">QWEN3-30B-A3B   /   ASCEND 950DT     •     02    PROPOSED EXECUTION</text>
+<text x="28" y="77" font-size="31" fill="#112D42" font-weight="700" text-anchor="start">Keep the full prefix, compute fewer final outputs</text>
+<text x="29" y="108" font-size="18" fill="#466274" font-weight="400" text-anchor="start">Eligible example  /  10,240 tokens  /  one uncached prompt  /  one requested logit row</text>
+<rect x="28" y="131" width="984" height="146" fill="#EEF5FC" rx="12" stroke="none" stroke-width="1"/>
+<text x="48" y="160" font-size="16" fill="#1B527F" font-weight="700" text-anchor="start">ALL 48 LAYERS</text>
+<text x="48" y="190" font-size="22" fill="#112D42" font-weight="700" text-anchor="start">QKV input</text>
+<text x="48" y="223" font-size="22" fill="#112D42" font-weight="700" text-anchor="start">preparation</text>
+<rect x="209" y="152" width="236" height="84" fill="#FFFFFF" rx="9" stroke="#D8E5EC" stroke-width="1"/>
+<text x="327.0" y="185" font-size="19" fill="#112D42" font-weight="700" text-anchor="middle">QKV projection</text>
+<text x="327.0" y="213" font-size="17" fill="#466274" font-weight="500" text-anchor="middle">Preserve BF16 rounding</text>
+<path d="M450 194 L474 194" stroke="#7292A5" fill="none" stroke-width="2.5"/>
+<path d="M469 188 L478 194 L469 200 Z" fill="#7292A5"/>
+<rect x="485" y="152" width="223" height="84" fill="#FFFFFF" rx="9" stroke="#D8E5EC" stroke-width="1"/>
+<text x="596.5" y="185" font-size="19" fill="#112D42" font-weight="700" text-anchor="middle">Q/K norm + RoPE</text>
+<text x="596.5" y="213" font-size="17" fill="#466274" font-weight="500" text-anchor="middle">Explicit 32 / 4 heads</text>
+<path d="M712 194 L737 194" stroke="#7292A5" fill="none" stroke-width="2.5"/>
+<path d="M732 188 L741 194 L732 200 Z" fill="#7292A5"/>
+<rect x="748" y="152" width="241" height="84" fill="#FFFFFF" rx="9" stroke="#D8E5EC" stroke-width="1"/>
+<text x="868.5" y="185" font-size="19" fill="#112D42" font-weight="700" text-anchor="middle">Paged KV write</text>
+<text x="868.5" y="213" font-size="17" fill="#466274" font-weight="500" text-anchor="middle">All 10,240 positions</text>
+<text x="209" y="261" font-size="16" fill="#1B527F" font-weight="600" text-anchor="start">The optional 950DT kernel fuses the first two boxes. V bypasses normalization and RoPE.</text>
+<rect x="28" y="294" width="984" height="87" fill="#F2F5F8" rx="12" stroke="none" stroke-width="1"/>
+<text x="47" y="327" font-size="16" fill="#466274" font-weight="700" text-anchor="start">LAYERS 1–47</text>
+<text x="47" y="356" font-size="20" fill="#112D42" font-weight="700" text-anchor="start">Full sequence</text>
+<text x="210" y="327" font-size="18" fill="#112D42" font-weight="600" text-anchor="start">All query rows attend to the causal prefix. All tokens take the normal MoE path.</text>
+<text x="210" y="356" font-size="17" fill="#466274" font-weight="400" text-anchor="start">Earlier rows feed later layers and must stay available.</text>
+<rect x="28" y="399" width="984" height="177" fill="#E9F8F3" rx="12" stroke="none" stroke-width="1"/>
+<text x="47" y="432" font-size="16" fill="#046D62" font-weight="700" text-anchor="start">LAYER 48</text>
+<text x="47" y="466" font-size="22" fill="#112D42" font-weight="700" text-anchor="start">Final logit</text>
+<text x="47" y="494" font-size="22" fill="#112D42" font-weight="700" text-anchor="start">only</text>
+<rect x="209" y="420" width="236" height="84" fill="#FFFFFF" rx="9" stroke="#D8E5EC" stroke-width="1"/>
+<text x="327.0" y="453" font-size="19" fill="#046D62" font-weight="700" text-anchor="middle">Attention suffix</text>
+<text x="327.0" y="481" font-size="17" fill="#466274" font-weight="500" text-anchor="middle">192 Q  ×  10,240 KV</text>
+<path d="M450 462 L474 462" stroke="#7292A5" fill="none" stroke-width="2.5"/>
+<path d="M469 456 L478 462 L469 468 Z" fill="#7292A5"/>
+<rect x="485" y="420" width="223" height="84" fill="#FFFFFF" rx="9" stroke="#D8E5EC" stroke-width="1"/>
+<text x="596.5" y="453" font-size="19" fill="#046D62" font-weight="700" text-anchor="middle">Last valid row</text>
+<text x="596.5" y="481" font-size="17" fill="#466274" font-weight="500" text-anchor="middle">1 token → 8 routes</text>
+<path d="M712 462 L737 462" stroke="#7292A5" fill="none" stroke-width="2.5"/>
+<path d="M732 456 L741 462 L732 468 Z" fill="#7292A5"/>
+<rect x="748" y="420" width="241" height="84" fill="#FFFFFF" rx="9" stroke="#D8E5EC" stroke-width="1"/>
+<text x="868.5" y="453" font-size="19" fill="#046D62" font-weight="700" text-anchor="middle">MoE + scatter</text>
+<text x="868.5" y="481" font-size="17" fill="#466274" font-weight="500" text-anchor="middle">Restore residual shape</text>
+<text x="209" y="532" font-size="16" fill="#046D62" font-weight="600" text-anchor="start">All K/V positions remain available to decode. The expert GMM implementation stays the same.</text>
+<text x="209" y="557" font-size="16" fill="#046D62" font-weight="400" text-anchor="start">For a padded or cached prompt, keep the full attention query binding.</text>
+<rect x="28" y="594" width="984" height="73" fill="#112D42" rx="11" stroke="none" stroke-width="1"/>
+<text x="154" y="625" font-size="21" fill="#FFFFFF" font-weight="700" text-anchor="middle">Prefill</text>
+<text x="154" y="649" font-size="16" fill="#B2D9E4" font-weight="600" text-anchor="middle">First token</text>
+<path d="M268 630 L321 630" stroke="#7292A5" fill="none" stroke-width="2.5"/>
+<path d="M316 624 L325 630 L316 636 Z" fill="#7292A5"/>
+<text x="430" y="625" font-size="21" fill="#FFFFFF" font-weight="700" text-anchor="middle">Decode 1</text>
+<text x="430" y="649" font-size="16" fill="#B2D9E4" font-weight="600" text-anchor="middle">Second token</text>
+<path d="M520 630 L573 630" stroke="#7292A5" fill="none" stroke-width="2.5"/>
+<path d="M568 624 L577 630 L568 636 Z" fill="#7292A5"/>
+<text x="680" y="625" font-size="21" fill="#FFFFFF" font-weight="700" text-anchor="middle">Decode 2</text>
+<text x="680" y="649" font-size="16" fill="#B2D9E4" font-weight="600" text-anchor="middle">Third token</text>
+<path d="M772 630 L824 630" stroke="#7292A5" fill="none" stroke-width="2.5"/>
+<path d="M819 624 L828 630 L819 636 Z" fill="#7292A5"/>
+<text x="919" y="625" font-size="21" fill="#8DEAD0" font-weight="700" text-anchor="middle">Sync</text>
+<text x="919" y="649" font-size="16" fill="#B2D9E4" font-weight="600" text-anchor="middle">Stop timer</text>
+<text x="28" y="696" font-size="17" fill="#466274" font-weight="500" text-anchor="start">The query suffix is a validated tile. It does not truncate the prompt or change the beam width.</text>
+</svg>

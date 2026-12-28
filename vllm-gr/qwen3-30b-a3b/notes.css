@@ -1,0 +1,75 @@
+
+:root{color-scheme:light;--ink:#102d40;--blue:#135976;--teal:#007668;--muted:#4e6979;--line:#d3dfe4;--paper:#fff;--bg:#f4f7f8}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--bg);font:16px/1.76 "Segoe UI","Microsoft YaHei","PingFang SC",system-ui,sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+a{color:var(--blue);text-decoration-thickness:1px;text-underline-offset:4px}
+a:hover{color:var(--teal)}
+a:focus-visible,div:focus-visible{outline:3px solid #e8a94c;outline-offset:3px}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{line-height:1.35;text-wrap:pretty}
+h1{font-size:clamp(28px,3.8vw,42px);letter-spacing:-.035em}
+h2{font-size:clamp(21px,2.4vw,27px)}
+.eyebrow{font:650 12px/1.6 "Segoe UI",system-ui,sans-serif;letter-spacing:.1em;color:var(--teal);margin-bottom:13px}
+.home main,.mast>div,.home footer{margin:0 auto;width:min(1140px,91vw)}
+.mast{background:#0b293e;color:white}
+.mast>div,.mast nav,.home footer{display:flex;align-items:center;justify-content:space-between;gap:24px}
+.mast>div{min-height:60px;font-size:14px}
+.mast b{letter-spacing:.02em}
+.mast b span{margin:0 12px;color:#8eb1bf}
+.mast nav a{color:#d3e6ee;text-decoration:none}
+.mast nav a:hover,.mast nav a:focus-visible{color:#89f1d0}
+.lead{padding:42px 0 32px;display:grid;grid-template-columns:1fr 1.06fr;gap:42px;align-items:center}
+.lead h1{font-size:clamp(30px,3.8vw,48px);letter-spacing:-.04em}
+.lead h1 span{display:block;font-size:.57em;letter-spacing:-.012em;margin-top:3px}
+.lead p{margin:16px 0 11px;font-size:16px;color:#2d4d61;line-height:1.85;max-width:31em}
+.lead strong{color:var(--teal)}
+.lead .method{color:var(--muted);font-size:13px}
+figure{margin:0;padding:24px 26px;background:#fff;border:1px solid var(--line);border-radius:12px}
+figcaption{font-size:16px;font-weight:700}
+.legend,.chart-row,.fig-note{display:flex;align-items:center;gap:14px}
+.legend{font-size:12px;color:var(--muted);gap:16px;margin:9px 0 10px}
+.legend i{display:inline-block;width:11px;height:9px;border-radius:2px;margin-right:5px}
+.chart-row{font-size:13px;min-height:45px;padding:4px 0;gap:8px}
+.chart-row>span{width:37px;color:#435e70}
+.chart-row>strong{font-size:14px;color:#006f63;text-align:right;width:67px}
+.bars{flex:1;min-width:0;display:grid;align-items:center;grid-template-columns:1fr 48px;gap:2px 6px}
+.bars i{height:9px;display:block;border-radius:1px 3px 3px 1px}
+.bars b{font-size:12px;text-align:right;line-height:1.38;font-weight:600}
+.one{background:#536f91}
+.four{background:#058577}
+.fig-note{font-size:12px;border-top:1px solid #dde7ea;margin-top:10px;padding-top:11px;justify-content:space-between;flex-wrap:wrap;gap:6px;color:var(--muted)}
+.fig-note a{font-weight:600}
+.home section{scroll-margin:20px;margin-top:14px;border-top:1px solid #c7d7de;padding:26px 0 18px;display:grid;grid-template-columns:22% auto;gap:26px}
+.group h2{font-size:23px;margin-bottom:9px}
+.group p{font-size:14px;color:var(--muted);max-width:15em}
+.group .eyebrow{font-size:11px;letter-spacing:.15em;margin-bottom:8px}
+.entries{background:var(--paper);border:1px solid var(--line);border-radius:10px}
+.entries a{display:grid;grid-template-columns:1fr auto;column-gap:20px;padding:15px 20px;align-items:center;text-decoration:none;color:var(--ink)}
+.entries a+a{border-top:1px solid #dde6ea}
+.entries a:hover,.entries a:focus-visible{background:#edf8f7}
+.entries a:after{content:"→";font-size:22px;color:var(--teal);grid-column:2;grid-row:1 / 3}
+.entries a b{font-weight:650;font-size:17px}
+.entries a span{font-size:14px;line-height:1.63;color:var(--muted);margin-top:3px}
+.home footer{padding:18px 0 40px;font-size:13px;color:var(--muted)}
+.note main{width:min(1040px,96%);margin:28px auto 42px;padding:clamp(24px,4.5vw,62px);background:white;border:1px solid var(--line);border-radius:10px}
+.note h1{margin-bottom:26px}
+.note article{font-size:16px;line-height:1.9;overflow-wrap:anywhere}
+.note article p,.note ul,.note ol{margin:14px 0}
+.note article h2{padding-top:30px;margin:36px 0 16px;border-top:1px solid var(--line)}
+.note article h3{margin:38px 0 14px;font-size:20px;color:#0d5365;scroll-margin-top:24px}
+.note ul,.note ol{padding-left:1.5em}
+.note li+li{margin-top:11px}
+.note code{font: .9em/1.58 ui-monospace,Consolas,monospace;color:#164e64;background:#edf3f6;border-radius:3px;padding:.1em .3em}
+.note img{width:100%;height:auto;display:block;border-radius:5px}
+.table-scroll{max-width:100%;overflow:auto;margin:22px 0;border:1px solid var(--line);border-radius:6px}
+table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.65}
+th,td{text-align:left;white-space:nowrap;padding:11px 14px;border-bottom:1px solid #e1eaef}
+th{background:#e8f1f5;color:#18445b}
+tr:nth-child(even){background:#f8fafb}
+tr:last-child td{border-bottom:0}
+.toc,.related{display:flex;gap:8px 18px;flex-wrap:wrap;padding:16px 19px;margin-top:28px;background:#eff7f7;border-radius:6px;scroll-margin-top:12px}
+.toc a,.related a,.to-top{font-size:14px;color:#036d67;font-weight:600}
+.to-top{font-size:12px}
+@media(max-width:900px){.lead{grid-template-columns:1fr;gap:19px;padding:26px 0 15px}.lead p{max-width:none}.home section{grid-template-columns:1fr;gap:16px;padding:20px 0 8px}.group p{max-width:none}.group h2{margin-bottom:4px}.group .eyebrow{margin-bottom:5px}.mast>div,.mast nav{gap:16px}.note main{margin:16px auto;width:96%}}
+@media(max-width:560px){body{font-size:15px}.mast b span,.mast b em{display:none}.mast>div,.mast nav{gap:11px;font-size:13px}.mast>div{min-height:50px}.lead p{font-size:15px;margin-top:12px}.lead h1 span{font-size:21px}figure{padding:16px 14px}.chart-row{gap:4px}.chart-row>strong{width:58px;font-size:13px}.entries a{column-gap:8px;padding:14px}.entries a b{font-size:16px}.entries a:after{font-size:19px}.home footer{display:block}.note main{padding:24px 16px;border:0;width:100%;margin:0;border-radius:0}.note article{font-size:15px}.note article h3{font-size:18px}.note .toc{display:grid;grid-template-columns:1fr 1fr;column-gap:9px}.toc a{font-size:13px}}
+@media print{body{background:white}.mast,.home footer,.toc,.related,.to-top{display:none}.note main{width:auto;padding:0;border:none}.table-scroll{overflow:visible}.entries a,figure,tr{break-inside:avoid}table{font-size:10px}th,td{white-space:normal;padding:5px}.note h2,.note h3{break-after:avoid}}

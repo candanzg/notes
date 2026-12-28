@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwen3-30B-A3B 推理性能分析与优化方案 · vLLM-GR</title>
+<meta name="description" content="Ascend 950DT 上 vLLM-GR 的 Qwen3-30B-A3B 实测。对比前缀缓存、约束搜索和多卡分片，汇总 Prefill、MoE 与 Attention 的优化验证和实验方案。">
+<link rel="stylesheet" href="notes.css">
+</head>
+<body class="home" id="top">
+<header class="mast"><div><b>vLLM-GR<span>/</span><em style="font-style:normal">推理性能笔记</em></b>
+<nav aria-label="专题目录"><a href="#results">实测结果</a><a href="#analysis">性能分析</a><a href="#design">优化方案</a></nav></div></header>
+<main>
+<div class="lead">
+<div>
+<div class="eyebrow">ASCEND 950DT &nbsp; / &nbsp; 2026.12.27 – 12.28</div>
+<h1>Qwen3-30B-A3B<span>推理性能分析与优化方案</span></h1>
+<p>有约束搜索、前缀缓存未命中时，四卡把平均时延从 432.38 ms 降到 <strong>153.92 ms</strong>。复用 10,112 个前缀 token 后，四卡降到 <strong>62.27 ms</strong>。未命中场景仍高于 100 ms 目标。</p>
+<div class="method">输入 10,240 tokens · Batch 1 · Beam 128 × 3 步 · BF16 整图</div>
+</div>
+<figure>
+<figcaption>有约束搜索的平均请求时延 <small>（ms）</small></figcaption>
+<div class="legend"><span><i class="one"></i>单卡</span><span><i class="four"></i>四卡</span><span style="margin-left:auto">四卡降幅</span></div>
+<div class="chart-row"><span>Miss</span><div class="bars"><i class="one" style="width:100%"></i><b>432.38</b><i class="four" style="width:35.5976%"></i><b>153.92</b></div><strong>64.40%</strong></div>
+<div class="chart-row"><span>Hit</span><div class="bars"><i class="one" style="width:18.586%"></i><b>80.36</b><i class="four" style="width:14.402%"></i><b>62.27</b></div><strong>22.51%</strong></div>
+<div class="fig-note"><span>每场景预热 10 次，计时 100 次</span><a href="cache.html">查看两种搜索的 Mean 和 P99 →</a></div>
+</figure>
+</div>
+<section id="results">
+<div class="group"><div class="eyebrow">01 &nbsp; / &nbsp; BENCHMARKS</div><h2>实测结果</h2><p>每组采用独立测试口径。比较版本时以同一组对照为准。</p></div>
+<div class="entries">
+<a href="cache.html"><b>单卡与四卡的前缀缓存对照</b><span>有约束和无约束共 8 个场景。同一缓存状态下，单卡和四卡的 400 对输出一致。命中前后的首选结果有差异。</span></a>
+<a href="abba.html"><b>三卡与四卡的 ABBA 逐请求对照</b><span>每轮 500 次请求。四卡优化后，有约束和无约束的均值分别为 159.085 和 158.879 ms，可导出配对数据。</span></a>
+<a href="benchmark.html"><b>单卡整图基线 · 64 个场景</b><span>输入长度 1,024 至 10,240，Beam 128 和 256，Batch 1 和 4。每场景 400 条请求，可切换五项时延统计。</span></a>
+<a href="prefill-abba.html"><b>单卡五项优化的最终验证</b><span>四个长输入场景的平均时延从 483.541 降到 462.183 ms，下降 4.417%。逐项列出保留与放弃的依据。</span></a>
+</div></section>
+<section id="analysis">
+<div class="group"><div class="eyebrow">02 &nbsp; / &nbsp; PROFILING</div><h2>性能分析</h2><p>用采样定位阶段和算子瓶颈。正式时延均在关闭 profiling 后测量。</p></div>
+<div class="entries">
+<a href="profile.html"><b>从单卡到四卡，时间省在哪里</b><span>有约束、缓存未命中，每组连续采集 3 次。预填充缩短约 257 ms，占两组时延差的约 90%。</span></a>
+<a href="operator-analysis.html"><b>Attention 与 MoE 的算子对照</b><span>对照各进程的 AIC 周期、访存和 MAC 活跃度。逐层检查四卡 Decode 前五层 GMM 变慢的现象。</span></a>
+<a href="operators.html"><b>交互式算子明细</b><span>按进程、请求、阶段和层号筛选 58,200 条记录，查看 AIC、AIV 耗时及流水占比。约 3.3 MiB。</span></a>
+<a href="constraints.html"><b>约束搜索节省的时间去了哪里</b><span>对照有约束和无约束的投影、候选选择与两次 Decode，区分同卡采样和跨卡压测。</span></a>
+<a href="prefill.html"><b>Prefill 的 48 层计算与融合实验</b><span>追踪 Attention、专家路由和矩阵乘。首轮四项改动与后续五项改动分别测量，两轮降幅不能相加。</span></a>
+<a href="wide-beam.html"><b>宽 Beam 的时延与显存瓶颈</b><span>覆盖 192 个场景。156 组来自官方实现，36 组来自独立显存优化实验。页面附分组汇总 CSV。</span></a>
+<a href="beam-1024.html"><b>目标 Beam 1024 的覆盖范围与显存分析</b><span>有约束使用 256 → 1024 → 1024，无约束固定为 1024。分别列出 24 组结果和显存不足的原因。</span></a>
+</div></section>
+<section id="design">
+<div class="group"><div class="eyebrow">03 &nbsp; / &nbsp; DESIGN</div><h2>优化方案</h2><p>前两篇说明已实测的改动。最后一篇列出待验证的实验和通过条件。</p></div>
+<div class="entries">
+<a href="parallel.html"><b>四卡如何协作处理一条请求</b><span>逐进程说明输入页分配、Beam 分片、KV 通信和注意力修正，比较单请求时延与名义卡时。</span></a>
+<a href="rfc-1360.html"><b>单卡推理的五项优化设计 · RFC #1360</b><span>英文原文节选与设计图。涵盖旋转位置编码、Q/K 布局、末层 MoE、Attention 和 QKV 投影融合。</span></a>
+<a href="proposals.html"><b>待验证的七项算子优化实验</b><span>四卡优先检查 rank 0 的 Attention 修正，单卡优先验证 W13 与 SwiGLU 融合。逐项给出实验变量、验收与回退方法。</span></a>
+</div></section>
+</main>
+<footer><span>Qwen3-30B-A3B · 离线合成输入，结果仅适用于各文所列配置。</span><a href="#top">返回顶部 ↑</a></footer>
+</body></html>

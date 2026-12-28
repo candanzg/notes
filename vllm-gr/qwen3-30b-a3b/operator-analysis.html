@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>950DT · GMM 与注意力算子优化建议</title>
+<style>:root{--ink:#112f46;--sub:#466175;--muted:#607889;--rule:#d8e3ea;--light:#eff4f7;--teal:#007e77;--jade:#008d81;--azure:#405bb2;--blue:#294969;--warm:#a74b19;--ivory:#fff6e8}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{background:#edf2f5;color:var(--ink);font:16px/1.65 "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;font-variant-numeric:tabular-nums;margin:0}
+nav{display:flex;align-items:center;gap:22px;position:sticky;top:0;background:#112f46;color:#fff;z-index:10;padding:14px max(16px,calc((100% - 1040px)/2));overflow-x:auto;white-space:nowrap;box-shadow:0 2px 6px #152b4012;font-size:14px}
+nav strong{margin-right:auto;letter-spacing:1px}nav a{color:#eaf8ff;text-decoration:none}nav a.primary,nav a:hover{color:#8cf1dc}
+a{color:#006e72;text-decoration:underline;text-underline-offset:.2em;text-decoration-color:#8bcbc9}a:hover{color:#124f9e}a:focus-visible,summary:focus-visible{outline:2px solid #e59742;outline-offset:3px}
+main{width:min(1040px,100%);margin:24px auto 80px}
+article{background:white;border:1px solid var(--rule);padding:36px 52px 26px;margin:0 auto 24px;box-shadow:0 5px 15px #1a385409;border-radius:12px}
+h1,h2,h3,p,figure,ul{margin:0}p{margin-top:.46em}
+h1,h2{font-size:clamp(25px,3.8vw,40px);line-height:1.3;font-weight:700;letter-spacing:-.03em;text-wrap:pretty;margin:.4em 0 .25em}
+h3{font-size:1.16em;margin:1.14em 0 .42em;line-height:1.45}
+.titlebar,footer,.entry,.legend,.links,.kvpair{display:flex;align-items:center;gap:1em;justify-content:space-between}
+.titlebar{border-bottom:1px solid #9db1c1;padding-bottom:10px;font-weight:650;font-size:.81em;letter-spacing:.06em;color:#385971}
+.titlebar:before{content:"";width:26px;height:7px;background:var(--teal);display:inline-block}
+.titlebar span:first-child{margin-right:auto}
+footer{color:var(--muted);font-size:.77em;border-top:1px solid var(--rule);margin-top:1.45em;padding-top:.83em}
+.lede{color:#335570;font-size:1.03em;margin-bottom:.88em}
+.hl,.value{color:var(--teal)}.azure{color:var(--azure)}.warm{color:var(--warm)}
+.note,.legend,.micro{font-size:.85em;color:var(--sub);line-height:1.57}.micro{font-size:.78em}.mono,code{font: .92em/1.48 Consolas,monospace;overflow-wrap:anywhere}
+.block{padding:.67em 1em .74em;margin-top:1.1em;background:#ecf8f6;border-left:4px solid var(--teal)}
+.block.amber{background:var(--ivory);border-color:#c27731}
+.block p,.cap p{margin:0}.cap{padding:.55em 0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.5em}
+.stats{display:grid;grid-template-columns:1fr 1fr 1fr;margin-top:1em;padding:1em 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.stat{padding-left:1.5em;border-left:1px solid var(--rule)}.stat:first-child{padding-left:0;border-left:none}
+.stat strong{display:block;font:bold clamp(28px,4.2vw,46px)/1.24 "Segoe UI",sans-serif;letter-spacing:-.04em}
+.stat strong small{font-size:.45em;font-weight:500;letter-spacing:0}
+.legend{gap:1.45em;justify-content:flex-start;flex-wrap:wrap;margin:.6em 0 .75em}
+.legend i{display:inline-block;background:var(--tone);border-radius:2px;width:.9em;height:.9em;vertical-align:-.08em;margin-right:.42em}
+.bars{display:grid;grid-template-columns:4em minmax(0,1fr) 4.4em;align-items:center;gap:.56em .7em;font-size:.94em}
+.bars b{text-align:right}.track{background:#f1f5f7;display:flex;overflow:hidden;border-radius:3px;height:2.1em}
+.segment{width:var(--w);background:var(--tone);display:inline-flex;align-items:center;justify-content:center;color:#fff;font-size:.88em;font-weight:600;white-space:nowrap}
+.wrap{overflow-x:auto;width:100%;margin-top:.25em}
+table{width:100%;border-collapse:collapse;line-height:1.45;font-size:.9em;text-align:right;white-space:nowrap}
+td,th{padding:.54em .62em;border-bottom:1px solid #dfe7ec}
+th{background:#edf3f7;color:#33536b;font-size:.94em;font-weight:650}
+td:first-child,th:first-child{text-align:left}td:first-child{font-weight:600}
+tr.mean td{background:#eff9f7;color:#005e5c;font-weight:650}tr.rank td{background:#f1f6fc}
+table.tight td,table.tight th{padding:.46em .48em}table.tight{font-size:.85em}
+.ink{color:#21536b}.shade{position:relative;padding-bottom:1px}
+.shade:after{content:"";position:absolute;bottom:0;left:0;width:var(--val);height:2px;background:#84ccc2}
+.shadev:after{background:#a7b5ee}.vcell{color:#384c91}.acell{color:#006a65}
+.links{flex-wrap:wrap;justify-content:flex-start;font-size:.86em;gap:.3em 1.3em;padding-top:.68em}
+.hist{display:grid;grid-template-columns:3em 1fr 1fr 1fr;gap:1em;align-items:center;margin-bottom:.6em}
+.qbar{display:flex;align-items:center;gap:.8em}.qbar>span{display:inline-flex;width:100%;background:#eef2f6;height:.85em;border-radius:3px;overflow:hidden}.qbar i{display:block;width:var(--val);background:var(--tone,var(--jade))}.qbar b{min-width:3.75em;text-align:right}
+.svgwrap{margin-top:.6em}.svgwrap svg{width:100%;display:block}
+.plan{position:relative;padding-left:3.7em;margin-top:.96em;padding-bottom:.98em;border-bottom:1px solid var(--rule)}
+.plan .num{position:absolute;left:0;top:.06em;border:1px solid #aac8ca;border-radius:6px;color:#007771;font-weight:700;width:2.7em;height:2.2em;line-height:2em;text-align:center;background:#f0f9f8}
+.plan h3{margin:0 0 .3em;font-size:1.14em}.plan p{margin-top:.34em}.plan p.note b{color:#264c66}
+ol{margin:.5em 0;padding-left:1.5em}li{margin:.34em auto}li::marker{font-weight:bold;color:var(--teal)}
+details{margin-top:.95em;font-size:.87em}summary{cursor:pointer;color:var(--teal);font-weight:650}
+.long{overflow-wrap:anywhere}.nowrap{white-space:nowrap}.onlyprint{display:none}
+@media screen and (max-width:900px){main{margin:0 auto}article{padding:24px;border:0;border-radius:0;margin-bottom:12px}body{font-size:15px}.stat{padding-left:.88em}}
+@media screen and (max-width:620px){body{font-size:14px}nav{gap:17px;font-size:13px;padding:12px 14px}nav strong{display:none}article{padding:20px 15px}h1,h2{font-size:24px;letter-spacing:-.03em}.titlebar{font-size:.73em;gap:.5em}.titlebar:before{width:12px;height:5px}.grid{grid-template-columns:1fr;gap:0}.stat strong{font-size:clamp(18px,5.55vw,27px)}.stat{padding-left:.49em}.stat span,.stat .micro{font-size:.73em}.stats{gap:.23em}.bars{grid-template-columns:3.4em minmax(0,1fr) 3.8em;gap:.51em .35em;font-size:.9em}.legend{gap:.18em 1.05em}.segment{font-size:.75em}.segment em{display:none}table{font-size:12px}td,th{padding:.5em .6em}.wrap td:first-child,.wrap th:first-child{position:sticky;left:0;background:#f4f8fa}.plan{padding-left:0}.plan .num{position:static;float:left;margin-right:.65em;font-size:.86em}.plan h3{line-height:1.6}.plan p{clear:both}footer{gap:4px}.links{gap:.35em 1.35em}.svgwrap{overflow-x:auto}.svgwrap svg{min-width:535px}h3{font-size:1.1em}a{overflow-wrap:anywhere}}
+@media print{
+ @page{size:A4 portrait;margin:11mm 12mm 10.5mm}
+ *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ body{background:#fff;font-size:13.45px;line-height:1.61}
+ #cores{font-size:12.95px;line-height:1.56}
+ #cores h2{font-size:26.8px}
+ #parallel h3,#options h3,#validation h3{margin-top:1.15em}
+ #options .plan h3{margin-top:0}
+ nav,details,.noprint{display:none!important}.onlyprint{display:block}
+ main{width:100%;margin:0}
+ article{padding:0;margin:0;border-radius:0;border:0;box-shadow:none;display:flex;flex-direction:column;min-height:274mm;break-after:page}
+ article:last-child{break-after:auto}.content{flex:1}
+ h1,h2{font-size:28px;line-height:1.35;margin:.45em 0 .3em}h3{margin-top:1em}
+ .titlebar{padding-bottom:.65em}footer{margin-top:1em}
+ .stat strong{font-size:33px}.stat{padding-left:1.2em}.stat strong small{font-size:15px}
+ .wrap{overflow:visible}.links{gap:.25em 1em}
+ .plan{margin-top:1em}.note{font-size:.9em}.block{margin-top:1em}
+ table{font-size:12.2px}table.tight{font-size:11.35px}
+ #cores table.tight{font-size:11.1px}
+ .svgwrap svg{max-height:140px}
+ a{color:#00665f;text-decoration:none}
+}
+
+.qbar{min-width:145px}.wrap tr:hover td{background-color:#edf7f6}.plan p{font-size:.96em}
+@media print{body{font-size:12.4px}.qbar{min-width:102px}.plan{break-inside:avoid} table.tight{font-size:11.2px}}
+</style><style>
+ .qgr-return{display:flex;align-items:center;justify-content:space-between;gap:12px;width:auto;margin:0;padding:10px max(16px,calc((100% - 1120px)/2));background:#0b293e;color:#b1c8d6;font:500 13px/1.6 system-ui,'Microsoft Yahei',sans-serif;letter-spacing:0;border-bottom:1px solid #274657}
+ .qgr-return a,.qgr-return a:visited{color:#fff;font-size:13px;font-weight:600;letter-spacing:0;text-decoration:none;padding:0;border:none;background:none;line-height:1.6}
+ .qgr-return a:hover,.qgr-return a:focus-visible{color:#8ce8d5;text-decoration:underline}
+ @media(max-width:480px){.qgr-return span{display:none}}
+ @media print{.qgr-return{display:none}}
+ </style></head><body data-qgr="operator-analysis">
+<div class="qgr-return"><a href="index.html">←  Qwen3-30B-A3B 专题</a><span>vLLM-GR   /   Ascend 950DT</span></div><nav><strong>950DT　/　QWEN3</strong><a href="profile.html">原分析报告</a><a href="operators.html">算子浏览器</a><a href="operator-layer-pairs.csv">层间对照 CSV</a><a href="operator-cycles.csv">逐次周期 CSV</a><a href="proposals.html">七项详细方案</a></nav><main>
+<article id="evidence"><div class="content">
+<div class="titlebar"><span>QWEN3-30B-A3B　/　BF16 整图</span><span>算子复核　01</span></div>
+<h1>四卡解码的 GMM 在前几层反复变慢</h1>
+<p class="lede">相同进程、请求和解码步内，比较第 1–5 层与第 6–46 层的平均耗时。四卡 24 组对照中，前者的 GMM 每层耗时均为后者的 <b class="hl">1.60–1.90 倍</b>，同层 XAttention 仅为 0.995–1.026 倍。</p>
+<p class="note">输入 10,240 · Beam 128 · Batch 1 · 有约束 · Prefix Miss · 每种配置连续 3 次带栈采集。D1 / D2 为两个解码步。四卡的 24 组由 4 个进程 × 3 条请求 × 2 个解码步组成，只有 3 条独立输入。</p>
+<h3>同层对照 <span class="note">　µs / 层 · 先逐进程逐请求取均值，再等权汇总</span></h3>
+<div class="wrap"><table class="tight"><thead><tr><th>场景</th><th>GMM 1–5</th><th>GMM 6–46</th><th>W13 1–5</th><th>W13 6–46</th><th>XAttn 1–5</th><th>XAttn 6–46</th></tr></thead><tbody><tr><td>四卡 D1</td><td>206.72</td><td>122.28</td><td>137.87</td><td>81.09</td><td>114.36</td><td>113.67</td></tr><tr><td>四卡 D2</td><td>241.50</td><td>132.36</td><td>161.59</td><td>87.91</td><td>113.96</td><td>113.56</td></tr><tr><td>单卡 D1</td><td>321.90</td><td>188.49</td><td>211.40</td><td>122.74</td><td>234.84</td><td>226.15</td></tr><tr><td>单卡 D2</td><td>366.14</td><td>208.92</td><td>241.49</td><td>136.58</td><td>226.25</td><td>226.09</td></tr></tbody></table></div>
+<p class="note">GMM 包含上投影 W13 和下投影 W2，表中的 W13 已包含在 GMM 内。每个实现内，同一投影在两组层的输入与输出形状、算子名和 28 个计算块均相同。排除首层和末层，减少起始与尾部路径的影响。</p>
+<div class="block"><b>建议先回放专家分布。</b> 四卡每个进程、每个解码层总计 256 行。上投影贡献了层间 GMM 差额的 67.4%。假定第 1–5 层能达到第 6–46 层均值，两步每个进程平均差额约 0.97 ms。该差额只用来决定实验顺序，不能直接当作 E2E 收益。</div>
+<h3>四卡切分后，总计算周期增加在哪里</h3>
+<div class="wrap"><table class="tight"><thead><tr><th>算子</th><th>单卡 ms</th><th>四卡 R0 ms</th><th>四卡合计周期 / 单卡周期</th><th>请求 1</th><th>请求 2</th><th>请求 3</th></tr></thead><tbody><tr><td>Prefill 主 FIA</td><td>146.065</td><td>34.077</td><td><div class="qbar"><span><i style="--val:33.342%;--tone:#4260a9"></i></span><b>1.000×</b></div></td><td>1.000×</td><td>1.000×</td><td>1.000×</td></tr><tr><td>Prefill W13</td><td>85.725</td><td>25.985</td><td><div class="qbar"><span><i style="--val:44.817%;--tone:#007d74"></i></span><b>1.345×</b></div></td><td>1.342×</td><td>1.347×</td><td>1.344×</td></tr><tr><td>Prefill W2</td><td>40.823</td><td>13.164</td><td><div class="qbar"><span><i style="--val:45.304%;--tone:#007d74"></i></span><b>1.359×</b></div></td><td>1.357×</td><td>1.362×</td><td>1.359×</td></tr><tr><td>Decode W13</td><td>13.626</td><td>8.787</td><td><div class="qbar"><span><i style="--val:87.389%;--tone:#007d74"></i></span><b>2.622×</b></div></td><td>2.622×</td><td>2.635×</td><td>2.608×</td></tr><tr><td>Decode W2</td><td>7.220</td><td>4.435</td><td><div class="qbar"><span><i style="--val:83.523%;--tone:#007d74"></i></span><b>2.506×</b></div></td><td>2.507×</td><td>2.513×</td><td>2.497×</td></tr><tr><td>Decode XAttention</td><td>21.766</td><td>10.865</td><td><div class="qbar"><span><i style="--val:66.465%;--tone:#4260a9"></i></span><b>1.994×</b></div></td><td>1.991×</td><td>1.999×</td><td>1.992×</td></tr></tbody></table></div>
+<p class="note">前两列为各自进程的每请求算子时长。周期比按同一输入 4 个进程的 <code>aic_total_cycles</code> 合计除以单卡对应值，总列用 3 次原始周期的和相除。只比较同名计算路径，Block Num 均为 28。Prefill 取层 0–46，主 FIA 不含额外修正。Decode 覆盖全部 48 层和两步。</p>
+<p class="note">周期比描述总体计算资源消耗，不能解读为时延倍数、有效 FLOP 或 HBM 带宽。四卡并行执行，整条请求耗时仍明显下降。同卡两个采集窗口的频率也有差别。<a href="profile.html#options">时钟差异</a></p>
+<div class="links"><a href="operators.html">算子浏览器</a><a href="operator-layer-pairs.csv">层间对照 CSV</a><a href="operator-cycles.csv">逐次周期 CSV</a></div>
+</div><footer><span>Ascend 950DT　/　算子对照分析</span><span>01 / 02</span></footer></article>
+<article id="plans"><div class="content">
+<div class="titlebar"><span>QWEN3-30B-A3B　/　算子实验</span><span>建议　02</span></div>
+<h2>按目标选择第一项实验</h2>
+<p class="lede">降低四卡 E2E 优先处理预填充的修正链。做可供单卡、四卡共用的算子，优先验证 GMM 的分组调度与激活融合。</p>
+<section class="plan"><div class="num">01</div><h3>四卡 Prefill　压缩 R0 的 FIA 修正</h3>
+<p>第 0 层之后，141 个 KV 就绪点有 140 个是 R0 最晚。R0 修正核每请求合计 4.405 ms，含准备和回填共 4.974 ms。主 FIA 的 MAC / Vector 活跃度为 89.31% / 91.82%，修正核为 76.09% / 78.01%。</p>
+<p>保持主 FIA 不动，对全局第 9,472–9,487 行保留原分段、因果坐标和归约顺序。用专用实现只写 4 个有效块，避免为复现切点而计算 38 个块。不能直接删掉原填充。先看整段能否从 105.8 降至 65 µs / 层以内，再看下一层 KV 就绪与其他进程等待。<a href="operators.html#group=0&amp;find=fia_repair&amp;compute=1">查看修正核</a> · <a href="proposals.html#A">验证细节</a></p></section>
+<section class="plan"><div class="num">02</div><h3>单卡与四卡 Prefill　先测 GMM 分组，再测 W13 + SwiGLU</h3>
+<p>48 层两次 GMM 合计单卡 126.60 ms、四卡 R0 39.20 ms。四卡 R0 的 W13、W2 MAC 占比分别为 75.41%、73.14%。固定权重和实际专家组长，比较长短组的尾块浪费和各核最后完成时刻。按组长选 M 方向分块，保持输出行和专家顺序。</p>
+<p>独立验证同块 gate / up 两半先按原路径舍入 BF16，再计算激活并直接写 768 列输出，保留原 W2。前 47 层 R0 的独立 SwiGLU 仅 1.634 ms，W13 若多花约 6.3% 时间，就会吃掉这部分空间。测完整路由链。<a href="operators.html#group=0&amp;find=gmm_up&amp;compute=1">四卡上投影</a> · <a href="proposals.html#B">验证细节</a></p></section>
+<section class="plan"><div class="num">03</div><h3>Decode　用路由分布交换实验定位 W13</h3>
+<p>把现有的 128 维 expert_tokens 计数按步、层、进程写到预分配设备缓冲，计时后读取。固定权重、行数和输入池，交换前段与中段的计数分布，核对非空专家数、小组占比及补齐行数。若耗时随分布变化，试跳过空组，按有效行数分配列块并复用同组权重。否则优先查权重地址、缓存及调度。</p>
+<p>四卡 R0 的 W13 在两步共 8.79 ms，MAC 21.73%，MTE2 95.21%。两条流水可重叠。缺少外存字节计数，尚不能判定带宽已满。<a href="operators.html#group=0&amp;phase=decode2&amp;find=gmm_up&amp;compute=1">D2 的 W13</a> · <a href="proposals.html#C">验证细节</a></p></section>
+<section class="plan"><div class="num">04</div><h3>Decode XAttention　另测同一前缀页在多束之间的复用</h3>
+<p>四卡每进程两步约 10.85–11.01 ms。核内比较 1 / 2 / 4 束复用同一 K、V 页，保留独立后缀、父项、页序和在线 softmax。把加载、重排和写回一起计时。<a href="proposals.html#E">验证细节</a></p></section>
+<div class="block"><b>验收</b>　先逐位核对中间量、128 组三步有序候选与全部分数。关闭 profiling 后，A₁ → B₁ → B₂ → A₂，每段预热 10 次、正式 500 次。两个配对都稳定正收益、尾延迟无持续恶化、整图无回退，才保留改动。以上建议尚未实施。</div>
+<div class="links"><a href="profile.html">原分析报告</a><a href="operators.html">算子浏览器</a><a href="operator-layer-pairs.csv">层间对照 CSV</a><a href="operator-cycles.csv">逐次周期 CSV</a><a href="proposals.html">七项详细方案</a></div>
+</div><footer><span>Ascend 950DT　/　算子对照分析</span><span>02 / 02</span></footer></article></main></body></html>

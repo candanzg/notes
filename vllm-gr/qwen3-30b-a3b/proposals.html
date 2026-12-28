@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>从算子耗时到七项优化实验 · Qwen3-30B-A3B</title><link rel="stylesheet" href="notes.css"><style>
+ .qgr-return{display:flex;align-items:center;justify-content:space-between;gap:12px;width:auto;margin:0;padding:10px max(16px,calc((100% - 1120px)/2));background:#0b293e;color:#b1c8d6;font:500 13px/1.6 system-ui,'Microsoft Yahei',sans-serif;letter-spacing:0;border-bottom:1px solid #274657}
+ .qgr-return a,.qgr-return a:visited{color:#fff;font-size:13px;font-weight:600;letter-spacing:0;text-decoration:none;padding:0;border:none;background:none;line-height:1.6}
+ .qgr-return a:hover,.qgr-return a:focus-visible{color:#8ce8d5;text-decoration:underline}
+ @media(max-width:480px){.qgr-return span{display:none}}
+ @media print{.qgr-return{display:none}}
+ </style></head><body class="note" data-qgr="proposals"><div class="qgr-return"><a href="index.html">←  Qwen3-30B-A3B 专题</a><span>vLLM-GR   /   Ascend 950DT</span></div><main>
+ <div class="eyebrow">ASCEND 950DT   /   2026.12.28   /   待验证方案</div><h1>从算子耗时到七项优化实验</h1><article><p><strong>范围</strong>　单卡和四卡各采集三次连续请求，均为有约束搜索，前缀缓存未命中。权重 Qwen3-30B-A3B，BF16 整图，输入 10,240，Batch 1，三步均为 Beam 128。单卡走原生图，四卡把同一条请求拆成每卡 2,560 个输入位置和 32 个 Beam。七项方案均待验证。</p>
+<p><strong>读数约定</strong>　层号 0–47，rank 指进程。表中 ms 默认表示三条采样的每请求均值。单卡统计主计算流，四卡同时核对四个 rank 和每层同步边界。任何一张卡上的算子总时长仅表示该卡的工作量。不能跨卡相加，也不能将通信重叠区、AIC、AIV 或嵌套的 CPU 时间叠加成端到端耗时。文中的预算均为实验筛选条件，未证明能省下相应时间。</p>
+<p><strong>执行顺序</strong>　四卡先测 rank 0 的 FIA 修正，再测 O 投影修正。单卡先评估 W13 与 SwiGLU。Decode 先采真实组长，确认收益空间后再开发内核。下文优先级按各阶段内部排序。单卡与四卡的同一物理设备在这两次采样中的 AI Core 频率不同，跨场景时长还受到时钟影响。正式验证时记录每段频率和温度，不按卡数直接外推加速比。</p>
+<p><strong>版本</strong>　GR 源码以 <code>vllm_gr/platforms/npu/</code> 为根目录，提交 <code>dc99b2566aaa2acc327f09ccf4dac207b9b18a0b</code>。CP 文件和行号对应采集时的四卡实验版本。</p>
+<div class="toc" id="topics"><a href="#A">P0 · 四卡 Attention</a><a href="#B">P0 · W13 与 SwiGLU</a><a href="#F">P1 · 单卡末层</a><a href="#C">P0 · Decode GMM</a><a href="#E">P1 · XAttention</a><a href="#D">P1 · O 投影</a><a href="#G">P2 · 首次执行</a><a href="#verify">验收与回退</a></div><h2>从单卡到四卡，先确定能缩短哪段时间</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
+<thead>
+<tr>
+<th>计算段，ms/请求</th>
+<th style="text-align:right">单卡</th>
+<th style="text-align:right">四卡 rank 0</th>
+<th style="text-align:right">四卡 rank 1–3 范围</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Prefill 前 47 层主 FIA</td>
+<td style="text-align:right">146.065</td>
+<td style="text-align:right">34.077</td>
+<td style="text-align:right">32.944–33.076</td>
+</tr>
+<tr>
+<td>Prefill 前 47 层另行修正的 FIA 核</td>
+<td style="text-align:right">无</td>
+<td style="text-align:right">4.405</td>
+<td style="text-align:right">2.443–3.438</td>
+</tr>
+<tr>
+<td>Prefill 前 47 层 W13</td>
+<td style="text-align:right">85.725</td>
+<td style="text-align:right">25.985</td>
+<td style="text-align:right">25.011–25.238</td>
+</tr>
+<tr>
+<td>Prefill 前 47 层 W2</td>
+<td style="text-align:right">40.823</td>
+<td style="text-align:right">13.164</td>
+<td style="text-align:right">12.704–12.822</td>
+</tr>
+<tr>
+<td>两次 Decode 的 XAttention</td>
+<td style="text-align:right">21.766</td>
+<td style="text-align:right">10.865</td>
+<td style="text-align:right">10.849–11.013</td>
+</tr>
+<tr>
+<td>两次 Decode 的 W13 与 W2</td>
+<td style="text-align:right">20.846</td>
+<td style="text-align:right">13.222</td>
+<td style="text-align:right">13.324–13.755</td>
+</tr>
+</tbody>
+</table>
+</div><p>按单卡与四卡的 <code>phase, layer, rank, group</code> 聚合 <code>dur_us</code>。前 47 层排除第 47 层的特殊路径。AIC 与 AIV 内部活跃率按相应子流水时间之和除以相应核心时间之和，行号通过 <code>kernel_row_0based</code> 回查各自的 <code>kernel_details.csv</code>。下文 MAC、VEC、MTE2 都使用这个分母，不能与设备整体利用率混用。</p>
+<h3>用 AIC 和 AIV 区分算子瓶颈</h3>
+<p>下表包括末层，FIA 主调用按 32 个头归类，四卡 rank 0 的 8 头修正单列。时间列单位为 ms/请求。可在<a href="operators.html">算子浏览器</a>按进程、请求和阶段复核。表中 “—” 表示核心时长为零，无法计算占比。</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
+<thead>
+<tr>
+<th>路径</th>
+<th style="text-align:right">任务时间</th>
+<th style="text-align:right">AIC 时间</th>
+<th style="text-align:right">AIV 时间</th>
+<th style="text-align:right">MAC/AIC</th>
+<th style="text-align:right">VEC/AIV</th>
+<th style="text-align:right">Cube 利用率</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>单卡 Prefill 主 FIA</td>
+<td style="text-align:right">146.207</td>
+<td style="text-align:right">146.191</td>
+<td style="text-align:right">131.920</td>
+<td style="text-align:right">89.1%</td>
+<td style="text-align:right">94.1%</td>
+<td style="text-align:right">87.6%</td>
+</tr>
+<tr>
+<td>四卡 r0 Prefill 主 FIA</td>
+<td style="text-align:right">34.202</td>
+<td style="text-align:right">34.185</td>
+<td style="text-align:right">32.056</td>
+<td style="text-align:right">89.3%</td>
+<td style="text-align:right">91.8%</td>
+<td style="text-align:right">93.7%</td>
+</tr>
+<tr>
+<td>四卡 r0 Prefill 修正 FIA</td>
+<td style="text-align:right">4.405</td>
+<td style="text-align:right">4.390</td>
+<td style="text-align:right">4.290</td>
+<td style="text-align:right">76.1%</td>
+<td style="text-align:right">78.0%</td>
+<td style="text-align:right">89.4%</td>
+</tr>
+<tr>
+<td>单卡 Prefill 两次 GMM</td>
+<td style="text-align:right">126.598</td>
+<td style="text-align:right">126.572</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">93.8%</td>
+<td style="text-align:right">—</td>
+<td style="text-align:right">83.3%</td>
+</tr>
+<tr>
+<td>四卡 r0 Prefill 两次 GMM</td>
+<td style="text-align:right">39.198</td>
+<td style="text-align:right">39.172</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">74.6%</td>
+<td style="text-align:right">—</td>
+<td style="text-align:right">92.4%</td>
+</tr>
+<tr>
+<td>单卡 Prefill SwiGLU</td>
+<td style="text-align:right">6.366</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">6.353</td>
+<td style="text-align:right">—</td>
+<td style="text-align:right">93.8%</td>
+<td style="text-align:right">—</td>
+</tr>
+<tr>
+<td>四卡 r0 Prefill SwiGLU</td>
+<td style="text-align:right">1.638</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">1.624</td>
+<td style="text-align:right">—</td>
+<td style="text-align:right">87.5%</td>
+<td style="text-align:right">—</td>
+</tr>
+<tr>
+<td>单卡第二步解码 XAttention</td>
+<td style="text-align:right">10.853</td>
+<td style="text-align:right">10.837</td>
+<td style="text-align:right">10.753</td>
+<td style="text-align:right">28.1%</td>
+<td style="text-align:right">36.9%</td>
+<td style="text-align:right">97.6%</td>
+</tr>
+<tr>
+<td>四卡 r0 第二步解码 XAttention</td>
+<td style="text-align:right">5.429</td>
+<td style="text-align:right">5.413</td>
+<td style="text-align:right">5.294</td>
+<td style="text-align:right">20.2%</td>
+<td style="text-align:right">28.0%</td>
+<td style="text-align:right">96.9%</td>
+</tr>
+<tr>
+<td>单卡第二步解码两次 GMM</td>
+<td style="text-align:right">10.950</td>
+<td style="text-align:right">10.925</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">33.2%</td>
+<td style="text-align:right">—</td>
+<td style="text-align:right">94.6%</td>
+</tr>
+<tr>
+<td>四卡 r0 第二步解码两次 GMM</td>
+<td style="text-align:right">6.903</td>
+<td style="text-align:right">6.877</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">21.5%</td>
+<td style="text-align:right">—</td>
+<td style="text-align:right">94.3%</td>
+</tr>
+</tbody>
+</table>
+</div><p>四卡 rank 0 第二步解码的 XAttention 具有 96.9% 的 Cube 利用率，但 MAC 只占 AIC 时间的 20.2%。这两项回答的问题不同。需要结合访存、流水和同步证据选择改法，不能把高 Cube 读数解释为所有时钟周期都在做矩阵乘。</p>
+<p><strong>四卡各自的瓶颈不同。</strong> <a href="profile.html#parallel">每层 KV 到达时间</a>中，排除第一层启动后，141 个同步点有 140 个是 rank 0 最后到达。第一条的第 1 层由 rank 2 最后到达。各进程均值显示 rank 0 计算 Q 之后的等待，去掉第一层后每请求仅 0.021 ms，rank 1–3 却有 6.452–7.243 ms。rank 0 的 UBDMA 活动 5.623 ms 中有 5.294 ms 已与计算重叠。<code>prefill_kernels.py:179–192</code> 已经让 Q 投影覆盖 KV AllGather。优先减少最晚到达一方的工作量。</p>
+<p><a href="profile.html">三条请求的完整拆解</a>还可以与第 2 条请求的逐层结果交叉核对。该条请求 Prefill Attention 主计算流空隙的中位数，单卡为 0.5 µs，四卡 rank 0为 1.4 µs，四卡 rank 3达 149.0 µs，三者的 MoE 空隙中位数均为 0.3 µs。这与四卡不同步的观测一致。单条样本只作交叉检查，差额不直接计为优化收益。</p>
+<p><strong>敏感性检查。</strong> 假定其他进程到达时间固定、rank 0 在每个同步点提前 40 µs，且提前量不会改变后续调度。只看 rank 0 最晚的点，逐点取 <code>min(40 µs, 最晚时间 − 次晚时间)</code>，三个请求的合计分别为 1.84、1.88、1.88 ms。平均 1.867 ms 是局部敏感性预算。实际变更会影响下一层相位与通信，必须重测整条请求。若仅压缩另三张卡，节省容易转成额外等待。</p>
+<h3 id="A">P0　四卡 Prefill Attention，直接算对 rank 0 的 16 行</h3>
+<a class="to-top" href="#topics">返回方案目录 ↑</a><p><a href="parallel.html">分片规则</a>把早晚页配对。rank 0 的逻辑页为 0–9 与 70–79。按 <code>split_geometry.py:78–97</code> 的全序列分核算法，rank 0 仅有第 592 个零基查询 tile 需要重建原归约，即全局第 9,472–9,487 行、本地第 1,792–1,807 行。四个 KV 头在该 tile 的分界以页计为 18、19、20、18。当前 <code>cp_adapter.py:205–231</code> 先算全部分片，再用 <code>split_rows.py:42–90</code> 重算并覆盖。该卡每请求单独的修正 FIA 4.405 ms，连同准备和回填约 4.974 ms。主 FIA 分段和原有修正行重排已有历史结果。</p>
+<p><strong>可核查的冗余。</strong> <code>split_geometry.py:145–170</code> 的 <code>repair_plan(592)</code> 产生 8 段，分别含 1、8、1、8、1、8、3、8 个 16 行块。<a href="operators.html#group=0&amp;find=fia_repair&amp;compute=1">算子形状</a>证实 rank 0 的修正 FIA 每层为 <code>608 × 8 × 128</code>，恰为 38 个块。<code>split_rows.py:49–79</code> 最后只保留四块，拼成 <code>16 × 32 × 128</code>。约 89.5% 的查询行输出未被选中。这些辅助行原本用来制造所需的分核边界，不能未经验证直接删掉。占比也不能直接换算为可减少的时间。</p>
+<ul>
+<li><strong>实验设计。</strong> 保持现有页布局、80 页 KV、原 causal 坐标与输出位置。先单独实现只处理这 16 行的精确内核，沿各头原切点计算两部分，并严格复现原在线 softmax、归一化与 BF16 写回。第一版沿用原生主 FIA，直接写入目标行，去掉为复现切点而引入的填充和单独回填。通过后才考虑把该 tile 的专用分配并入主核，避免重复执行。不能直接删去这 16 行后让其余 tile 重新分核。</li>
+<li><strong>因果预测。</strong> 首版若有效，主 FIA 与 KV 通信量不变，修正段缩短、下一层 KV 最晚时刻前移，其他 rank 在 Q 后等待缩短。原段约 105.8 µs/层。先要求含所有准备的修正段降至约 65 µs/层以内，接近上面的 40 µs 敏感性检查。保留完整 16×32×128 行张量对照，检查切点前后一页、换页表与所有其他输出，任何位差即回退。与已有 rank 0 修正实现互斥，其他 rank 保持原路径，可与 GMM 改动分别通过后叠加。</li>
+<li><strong>单卡单独判断。</strong> 单卡原生主 FIA 的 MAC 和 VEC 活跃比例约 89.1% 与 94.1%，四卡 rank 0 主 FIA 为 89.3% 与 91.8%。单卡无独立修正。若开发预算允许，先以固定 28 核切点、固定 16 行 query tile 和每页 128 列，微测连续页预取及双缓冲，保持计算次序与页表语义。先要求主 FIA 含准备下降 2%，约 2.92 ms。若 MAC/VEC 活跃未上升或缓冲挤占使尾块变长，即停止。该方向优先级 P2，不能把四卡修正窗口移植到单卡。</li>
+</ul>
+<h3 id="B">P0　Prefill MoE，优先把 W13 的输出交给同一分块的 SwiGLU</h3>
+<a class="to-top" href="#topics">返回方案目录 ↑</a><p><code>ops/moe.py 第 54–59、83–119 行</code>在计数路由后依次执行 W13、SwiGLU、W2 和反置换。四卡通过 <code>cp_adapter.py:121–123,257–259</code> 共用同一实现。前 47 层的分配行数分别为 81,920 和每卡 20,480。单卡 W13/W2 的 MAC 活跃时间占比约 94.4%/92.6%，四卡 rank 0 降到 75.5%/73.2%，后者 MTE2 比例约 85.9%/83.7%。单卡 SwiGLU 的 VEC 与 MTE2 比例为 93.8% 和 96.8%。这些流水可以并行，单靠比例无法断言外存带宽饱和。</p>
+<ul>
+<li><strong>先做无损融合微测。</strong> 固定原生专家计数、含空专家的排列与 K 维累积顺序。每个分块配对 W13 的 gate 和 up 列，先按原实现舍入到 BF16，再按原算术执行 SiLU 与乘法。只把 768 列激活输出写给原 W2。检查片上临时空间是否足够、跨核同步及寄存器溢出，不能用近似激活或推迟舍入换速度。这是待验证的自定义实现设想，未确认现成 API 可直接满足。</li>
+<li><strong>可证伪预测。</strong> 若中间读写是主要开销，完整 W13→激活时长应缩短，原独立 SwiGLU 消失，W2 与反置换时间保持稳定。最多避免的中间张量逻辑读写为 <code>2 × 行数 × 1,536 × 2 字节 × 47</code>，单卡 22.03 GiB，每张四卡 5.51 GiB。真实外存流量需另测。单独抹去激活的理论窗口为 6.363 / 1.634 ms。W13 一旦慢于原来约 7.4% / 6.3%，即可能吃掉整个窗口。</li>
+<li><strong>推进门槛。</strong> 用真实 128 维计数、原权重轮换和完整路由链微测。47 层平均净省 21.3 µs 才有 1 ms 本地预算。四卡还要逐层观察最晚发布者和整图时间。若融合导致 W13 退化，改测按真实组长划分小组与长组的调度，保留列顺序及归约。先验证长短组的尾块浪费和每核完成时间是否相关。该变体与 W13 融合先互斥，再独立验证组合。</li>
+<li><strong>低成本对照。</strong> Plan N、O 的局部数据中，2,560 行 NZNT 仅有 24.405 µs 的合成微测优势。允许以新进程固定 NZNT 作对照，不能沿用同进程重捕。普通 NZ 已回退，保留原路由的 FP32 算术。只有上游路由保证输出完全一致时才可叠加。</li>
+</ul>
+<h3 id="F">P1　单卡第 47 层，沿用已验证的四卡尾部计算形状</h3>
+<a class="to-top" href="#topics">返回方案目录 ↑</a><p>单卡真实 FIA 参数、采样事件与 <code>acl_graph.py:766–777</code>共同说明，末层已只算最后 192 个查询。全量 KV 写入仍为后续两次解码所需。<code>ops/moe.py:69–75、120–124</code>直到 gate 之后才筛选末行，又分配整形空输出以匹配 residual。当前末层 FIA 0.142 ms、全尺寸 O 0.552 ms、两次 AddRmsNorm 与 gate 合计约 0.134 ms。</p>
+<ul>
+<li><strong>改动。</strong> 仅对完整 10,240 桶、单序列、末行 logits 且无其他 hidden-state 消费者生效。复用 <code>cp_adapter.py:31–33,233–269,281–296</code> 的几何。192 行有效 attention 补到 384 行做投影，切回有效范围，对前 768 列按两半 K=2,048 做 FP32 部分和再舍入。残差、归一化与 gate 采用对应 192 行，仅最后一行进专家。保留外部图输出形状、真实末行位置、图地址、页表和全量 KV。避免在已裁成一行的局部输入上再次使用全局行号。</li>
+<li><strong>判定。</strong> 该段 O、归一化与 gate 即使零耗时也仅约 0.686 ms。要求扣除 padding、精确修正和回填后单层省至少 0.25 ms 再进入长测。逐项比对末行投影的 768 列边界、router logits、8 个专家和 128 个候选分数。若任一位变化，退回全长 O，余下窗口仅约 0.134 ms，降低优先级。可与前 47 层优化叠加。四卡已走紧凑路径，不能重复计入。</li>
+</ul>
+<h3 id="C">P0　Decode，先按实际专家分布选择 GMM 的小行数实现</h3>
+<a class="to-top" href="#topics">返回方案目录 ↑</a><p>两步共 96 个层调用。单卡每次 1,024 行路由，四卡每进程只剩 256 行。如均匀分布到 128 个专家，每专家为 8/2 行，真实活跃组数和偏斜度需另取。单卡两步 GMM 共 20.846 ms，四卡每进程 13.222–13.755 ms。W13 的 MAC/MTE2 从单卡 34.3%/92.1% 变为四卡 rank 0 的 21.7%/95.2%。对比 <a href="operator-analysis.html">单卡重复异常层</a>和<a href="operator-analysis.html">四卡分层</a>，相同行数下早期层更慢。</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
+<thead>
+<tr>
+<th>设备与阶段</th>
+<th style="text-align:right">第 1–5 层，µs/层</th>
+<th style="text-align:right">第 6–46 层，µs/层</th>
+<th style="text-align:right">前五层差额，ms</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>单卡 D1</td>
+<td style="text-align:right">321.9</td>
+<td style="text-align:right">188.5</td>
+<td style="text-align:right">0.667</td>
+</tr>
+<tr>
+<td>单卡 D2</td>
+<td style="text-align:right">366.1</td>
+<td style="text-align:right">208.9</td>
+<td style="text-align:right">0.786</td>
+</tr>
+<tr>
+<td>四卡 rank 3 D1</td>
+<td style="text-align:right">207.0</td>
+<td style="text-align:right">123.2</td>
+<td style="text-align:right">0.419</td>
+</tr>
+<tr>
+<td>四卡 rank 3 D2</td>
+<td style="text-align:right">252.1</td>
+<td style="text-align:right">137.3</td>
+<td style="text-align:right">0.574</td>
+</tr>
+</tbody>
+</table>
+</div><p>表中只计 W13 与 W2。若前五层能达到中段均值，本地差额为 1.453 / 0.993 ms。专家分布随输入而变，中段均值仅是对照，不能据此认定前五层存在实现缺陷。</p>
+<ul>
+<li><strong>可证伪预测。</strong> 先在独立诊断中采集 <code>ops/moe.py:83–114</code> 已有的设备端计数，按步、层和 rank 关联非空专家数、每组长度、最短组占比及不同权重块读取量。捕图时写入预分配缓冲区，离开计时区再导出，禁止逐层同步。用同一权重交换前五层与中段的计数分布作微测，若慢速随分布移动再实现小组专用内核，否则先查权重地址、冷启动和时钟。</li>
+<li><strong>改动与门槛。</strong> 对极小组复用同一专家的权重块，跳过零组，按有效行分配不同 N 列块。K 归约、路由槽次序、BF16 存储与反置换保持原样，设备端分派且图形状固定。先要求前五层两步净省总计至少 0.5 ms，扩到全层时每次净省 10.42 µs 才有 1 ms 本地预算。四卡以最晚完成者判定，优先保留无需新增通信的实现。与 Plan W 跨卡分摊先互斥，可与 Prefill 和 XAttention 改动单独验证后叠加。</li>
+</ul>
+<h3 id="E">P1　Decode XAttention，在现有 Beam 分片内复用 KV 页</h3>
+<a class="to-top" href="#topics">返回方案目录 ↑</a><p><code>attention.py:170–195</code>与 <code>ops/xattention.py:28–91</code>负责读取共享前缀和每束独立后缀。<code>beam_shards.py:42–87</code> 固定四卡每块 32 Beam，O 投影补至 64 行，末尾恢复所有父项的完整历史。两步 XAttention 单卡 21.766 ms，四卡每进程 10.849–11.013 ms，四卡只缩短约一半。单卡 MAC/VEC 为 28.1%/37.0%，四卡 rank 0 为 20.2%/28.0%。利用率只能说明可继续排查，不能单独判断是带宽还是同步。</p>
+<ul>
+<li><strong>改动。</strong> 固定每卡 32 Beam 或单卡 128 Beam 的外部接口与一次调用，在同一内核内让若干 Beam 的 Q 轮用已载入的当前 K/V 页，保持逐束的页次序、分核切点、在线 softmax 和后缀累积。若无法访问底层内核，先做独立可替换探针。避免拆成多个原生调用，Plan P 已有更慢或精度不符的记录。</li>
+<li><strong>判定。</strong> 先以 2/4 束复用对照单束，核对 HBM 读量、片上占用和每步尾块。若复用真实有效，应同时看到每束每页的重复传输减少，D1/D2 合计含写槽、读页、重排和完整后缀恢复净省至少 1 ms，即平均每层每步 10.42 µs。重复父项、跨进程父项、D1 尚未使用的槽位以及页表轮换必须逐位正确。与 Plan U 的前后缀分开计算互斥，可叠加本地 GMM 调度。</li>
+</ul>
+<h3 id="D">P1　四卡 rank 0 的 O 投影，先去掉修正区的中间张量</h3>
+<a class="to-top" href="#topics">返回方案目录 ↑</a><p><code>cp_adapter.py:233–255</code>仅在涉及最后 1,024 行时修正前 768 列。取四卡 rank 0 前 47 层主 O 结束后、AddRmsNorm 开始前的所有计算事件，按请求均摊。四次切片合计 0.875 ms，两次 FP32 输出的矩阵乘合计 1.394 ms，Add、Cast、ViewCopy 分别 0.231、0.207、0.217 ms。非矩阵乘部分约 1.530 ms。这个局部窗口可以单独验证。</p>
+<ul>
+<li><strong>改动。</strong> 主 O、权重排列和未修正区域保持原状。单独为 1,024×768 修正矩形实现按原步长取数的核，分别完成两个 K=2,048 部分和后以 FP32 相加，只舍入一次并直接写最终位置。先对照两个 FP32 部分和与原切片路径，确认 stride、尾行及可重入图地址。禁用会改变舍入顺序的合并归约。第 47 层的 192 行保持原样。</li>
+<li><strong>判定。</strong> 若减少临时张量有效，Slice、Add、Cast、ViewCopy 消失，含两次乘法的修正链平均应从约 62.2 µs/层下降至 42 µs 以内。逐位检查全部输出，特别是行 1,535/1,536 与列 767/768 的边界。与 Plan J、X 的权重缓存、列旋转或整形方案互斥。可与 FIA 修正叠加，必须重新确认 rank 0 仍在关键路径上。</li>
+</ul>
+<h3 id="G">P2　首条请求，把初始化和稳定路径分开实测</h3>
+<a class="to-top" href="#topics">返回方案目录 ↑</a><p><a href="profile.html#decode">单卡首图前记录</a>与四卡各进程记录显示两条不同路径。</p>
+<ul>
+<li>单卡首条图前 64.583 ms，后两次 7.832、8.579 ms。进入搜索前 13.954 ms，<code>_upload_batch</code> 占 20.362 ms，图参数更新占 17.832 ms，其他 12.434 ms。后两次上传均低于 0.9 ms，更新低于 0.14 ms。首条有 48 次任务更新，随后为零。<code>model_runner.py:501–526</code>已将 token、位置、行号、slot 与页表打包一次上传，无法仅依据 CPU 区间把 20 ms 归因于 PCIe 传输。<code>acl_graph.py:160–194、791–816</code>会比对服务流、长度、表绑定与末层 tile，命中后跳过重绑。</li>
+<li>四卡首条各 rank 图前为 34.979–43.500 ms，均无动态 FIA 任务。<code>cp_adapter.py:353–380</code> 捕获固定图并断言空任务列表。首条 rank 2 的剩余未归因区间为 28.546 ms。首条不同步在第一层 KV 就绪点达 8.404 ms。先按 CPU 事件继续拆分准备、同步和图发射，记录时间线，勿把差额全归给网络。四卡首图起点按最早 rank 计，不能拿最晚进程的图前时间替代。</li>
+</ul>
+<p><strong>用原始 API 时间戳再拆一步。</strong> 将各 rank 的 <code>ASCEND_PROFILER_OUTPUT/ascend_pytorch_profiler_*.db</code> 内 <code>CANN_API.name</code> 连接 <code>STRING_IDS.id</code>，以 <code>startNs/endNs × 1,000</code> 对齐单卡 CPU 范围和四卡 CPU 范围的皮秒时间戳。用<a href="profile.html#summary">按请求汇总</a>核对总量。下列区间包含在上面的图前开销中，不能再次相加。</p>
+<ul>
+<li>
+<p><strong>单卡首次上传主要花在物理内存分配和映射。</strong> 请求 0 的上传区间为相对起点 21.158–41.520 ms。区间内 <code>aclrtMallocPhysical</code> 用时 17.91050 ms、<code>aclrtMapMem</code> 用时 1.00560 ms，共占上传的 92.9%。同区间 <code>aclrtMemcpy</code> 只有 0.47426 ms。后两次未见该物理内存分配调用。优先比较常驻输入缓冲及映射复用，单独记录初始化和稳定期。</p>
+</li>
+<li>
+<p><strong>四卡首次提交的进程差异值得优先排查。</strong> 首次 <code>aclmdlRIExecuteAsync</code> 调用时长依 rank 顺序为 15.728、10.032、20.943、14.448 ms，其中落在首个 Prefill 设备事件之前的部分分别是 15.705、10.002、20.916、14.385 ms。后两条相同调用仅 0.050–0.077 ms。rank 2 的这段时间解释了图前剩余 28.546 ms 中的约 20.916 ms。证据可定位到图提交接口，内部准备、同步或 profiler 本身的影响还需无采样对照。</p>
+</li>
+<li>
+<p><strong>实验。</strong> 单卡先独立预分配输入缓冲，保持每次完整填充、各页更新、拷贝完成前不复用。另一组在服务初始化时对固定桶和最终流执行真正的 48 次绑定，禁止直接伪造缓存签名。页表地址、输出位置或长度变化时必须走原校验。四卡先量首次模块初始化与启动偏移，再决定是否把固定元数据准备移到启动阶段，保留真实输入依赖。</p>
+</li>
+<li>
+<p><strong>判定。</strong> 单卡首条与后两次均值差 56.378 ms，只是带栈冷启动的可排查范围。另做多个独立新进程的首请求对照，分别报告服务就绪、首请求和两者合计。只转移成本不算净收益。先要求首请求稳定减少 5 ms 且启动加首请求不恶化。任何常驻改动还需通过下文 ABBA，不能把一次性开销算入预热后的稳态收益。可与计算优化分别验证。</p>
+</li>
+</ul>
+<h2 id="verify">验收与回退</h2>
+<ol>
+<li><strong>只改一个因素。</strong> 每项单独开关，A 为当前验收基线，B 为仅含这项改动的版本。单卡和四卡单独评估，同一次比较使用相同物理设备与进程映射，不按历史卡号选卡。布局、图池及任务句柄在各自的新进程内固定，异常直接停止并回到 A。前一轮改进通过后再把它作为组合试验的 A。</li>
+<li><strong>先看算子，再看模型。</strong> 用真实层的完整输入、权重与路由分布测含打包、回填、通信和同步的净时间。核对完整 BF16 输出、KV 页与后缀、父项、激活、128 个专家的计数和路由顺序。单独检查空专家、同分、极端偏斜、重复父项、页表变化、首末页、输出末行以及有符号零。任一关键中间值漂移先定位，禁止靠放宽误差门槛推进。</li>
+<li><strong>逐条验收。</strong> 依据同输入金标及<a href="parallel.html">四卡正式口径</a>核对输入摘要。每次 128 个互异合法候选、每个候选 3 个 token、完整顺序及对应有限累计分数逐位相同，所有 rank 摘要相同。每条缓存命中为零。每个区间确认 Prefill 与 Decode 的整图回放分别为 10/20、500/1,000，图未命中、分段与 eager 回退均为零。</li>
+<li><strong>独立计时。</strong> 关 profiling，A₁ → B₁ → B₂ → A₂ 各独立启动、预热 10 次、正式 500 次，复用同一组输入与次序。单卡取完整请求，四卡逐请求用最晚结束减最早开始，不裁慢请求。报告每段与合并的 mean、P50、P99、峰值内存、前后两个配对的均值差，按输入序号配对比较并按连续区块估计差值的不确定性。两个配对都改善且合并净收益显著超出噪声、P99 无稳定恶化，方可保留。首条准备时间另以独立冷启动组判定。若计划合入公共路径，另以无约束场景做同口径回归。</li>
+</ol>
+<p><a href="abba.html">第 37 轮</a>的四卡结果是历史对照。第 38 轮的低精度分支有分数漂移。第 39 轮的三种 O 投影变体均未稳定改善。上述结果和本轮三条带采样请求都不能替代新版本的正式 ABBA。</p>
+</article><div class="related"><a href="operator-analysis.html">算子优化建议</a> <a href="profile.html">单卡与四卡分阶段分析</a> <a href="operators.html">算子浏览器</a> </div></main></body></html>

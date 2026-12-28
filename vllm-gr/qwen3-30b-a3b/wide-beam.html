@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Qwen3-30B-A3B · 950DT 整图性能分析与优化方案</title>
+<style>
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:62px}body{margin:0;background:#f2f5f8;color:#213e51;font:16px/1.76 system-ui,"Microsoft YaHei","PingFang SC",sans-serif;font-variant-numeric:tabular-nums}main{max-width:1110px;margin:0 auto;padding:24px}header{background:#102e47;color:#f5fbff;border-radius:20px;padding:31px 40px 20px;box-shadow:inset 0 5px #1db1a4}header p{max-width:950px}header strong{color:#7ee6d7}header a{color:#b4dffe}h1{font-size:clamp(24px,3.8vw,37px);letter-spacing:-.7px;margin:6px 0 12px;line-height:1.35}.eyebrow{letter-spacing:1.5px;font-weight:650;font-size:12px;color:#99cfda}a{color:#087073;text-underline-offset:4px}nav{background:#f2f5f8;position:sticky;top:0;display:flex;gap:8px;overflow:auto;white-space:nowrap;z-index:3;padding:10px 0}nav a{font-size:14px;font-weight:650;text-decoration:none;padding:6px 14px;border:1px solid #d2e0e6;border-radius:24px;background:white}nav a:hover,nav a:focus-visible{background:#dcf6f2}section{border:1px solid #dfe7ed;border-radius:16px;padding:22px 34px;margin-bottom:16px;background:#fff}h2{font-size:23px;margin:0;letter-spacing:-.3px;color:#102e47}h3{margin-top:24px;border-top:1px solid #dfebef;padding-top:20px;color:#126a71;font-size:18px}li{margin:9px 0}ul,ol{padding-left:23px}code{background:#eff4f7;color:#235064;padding:2px 4px;overflow-wrap:anywhere;border-radius:4px;font-size:.92em}table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:10px 11px;text-align:left;white-space:nowrap;border-bottom:1px solid #e4ecf1}thead{background:#e5f1f3;color:#224c5f}tbody tr:nth-child(even){background:#f6fafb}tbody tr:hover{background:#ecf9f6}.grid{overflow:auto;margin:18px 0}#s4 td:last-child{white-space:normal;min-width:330px}figure{background:#f4f8fa;margin:28px 0 20px;padding:19px 22px 12px;border-radius:12px;break-inside:avoid}figcaption{font-size:17px;font-weight:700}small{font-size:13px;font-weight:400;margin-left:12px;color:#4f6979}.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;margin:10px 0 17px}.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}.bar{display:grid;grid-template-columns:106px 1fr 54px;gap:10px;align-items:center;margin:10px 0;font-size:14px}.bar b{text-align:right}.track{display:flex;height:30px;background:#e6edf2;border-radius:5px;overflow:hidden}.part{appearance:none;display:block;padding:0;border:0;color:white;cursor:pointer;font-size:13px}.part:hover,.part:focus-visible{outline:2px solid #092133;outline-offset:-2px;filter:brightness(1.12)}#tip{font-size:13px;margin-top:12px;color:#3e5e70}footer{font-size:13px;color:#587488;text-align:center;padding:12px}
+@media(max-width:700px){body{font-size:15px}main{padding:10px}header,section{padding:20px 16px}.bar{grid-template-columns:82px 1fr 38px;gap:5px;font-size:12px}figure{margin:12px -7px;padding:12px 9px}.part{font-size:0}.legend{gap:9px}h2{font-size:20px}small{display:block;margin:0}td,th{padding:8px}#s4 td:first-child{max-width:160px;white-space:normal}nav a{padding:4px 10px}}
+@media print{body{background:white;font-size:11pt}nav,#tip{display:none}header,figure,.track,.part{print-color-adjust:exact}main{padding:0}section{padding:18px 0;border:0}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}.grid{overflow:visible}th,td{font-size:9pt;white-space:normal;padding:5px}}
+</style><style>
+ .qgr-return{display:flex;align-items:center;justify-content:space-between;gap:12px;width:auto;margin:0;padding:10px max(16px,calc((100% - 1120px)/2));background:#0b293e;color:#b1c8d6;font:500 13px/1.6 system-ui,'Microsoft Yahei',sans-serif;letter-spacing:0;border-bottom:1px solid #274657}
+ .qgr-return a,.qgr-return a:visited{color:#fff;font-size:13px;font-weight:600;letter-spacing:0;text-decoration:none;padding:0;border:none;background:none;line-height:1.6}
+ .qgr-return a:hover,.qgr-return a:focus-visible{color:#8ce8d5;text-decoration:underline}
+ @media(max-width:480px){.qgr-return span{display:none}}
+ @media print{.qgr-return{display:none}}
+ </style></head>
+<body data-qgr="wide-beam"><div class="qgr-return"><a href="index.html">←  Qwen3-30B-A3B 专题</a><span>vLLM-GR   /   Ascend 950DT</span></div><main><header><div class="eyebrow">ASCEND 950DT　/　vLLM-GR　/　78250c56　 ·　 2026.12.27</div><h1>Qwen3-30B-A3B 整图性能分析与优化方案</h1>
+<p><strong>先压低长输入的 Prefill，再缩短宽 Beam 的 Decode。</strong> 在 10,240 token、batch 1、缓存未命中的 4 组带栈样本中，Prefill 占请求窗口的 <strong>61.4%–85.2%</strong>。无约束 Beam 从 128 扩到 1024 时，两段 Decode 增加 <strong>156.22 ms</strong>，解释了带栈总增量的 <strong>84.9%</strong>。单独优化候选排序覆盖不了这部分增量。</p>
+<p><a href="wide-beam.csv">192 场景汇总 CSV</a> <a href="beam-1024.html">目标 Beam 1024 与显存分析</a> <a href="benchmark.html">Beam 128 和 256 专项测试</a> </p>
+</header><nav><a href="#s1">正式时延</a><a href="#s2">分段耗时</a><a href="#s3">优化优先级</a><a href="#s4">显存实验</a><a href="#s5">回归验收</a></nav><section id="s1"><h2>1　先看不带 profiler 的时延</h2>
+<p>模型 <code>Qwen/Qwen3-30B-A3B</code>，节点 <code>Ascend 950DT</code>，单卡 BF16、TP 1、输出 3 个 token。使用官方 <a href="https://github.com/vllm-project/vllm-gr/tree/78250c5652c671bc251331a75f2404e0947a3a52" rel="noreferrer noopener">vLLM-GR 78250c56</a>、vLLM 0.36.0、torch_npu 2.14.0。下表均为官方实现，每场景预热 10 批，计时 400 条请求，单位 ms。前五项统计量来自 miss，最右列只作缓存对照。</p>
+<div class="grid"><table>
+<thead>
+<tr>
+<th style="text-align:left">约束与目标 Beam</th>
+<th style="text-align:left">实际三步宽度</th>
+<th style="text-align:right">Mean</th>
+<th style="text-align:right">P50</th>
+<th style="text-align:right">P99</th>
+<th style="text-align:right">Max</th>
+<th style="text-align:right">Min</th>
+<th style="text-align:right">Hit Mean</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">无约束 · 128</td>
+<td style="text-align:left">128 → 128 → 128</td>
+<td style="text-align:right">490.75</td>
+<td style="text-align:right">494.83</td>
+<td style="text-align:right">500.64</td>
+<td style="text-align:right">517.48</td>
+<td style="text-align:right">447.67</td>
+<td style="text-align:right">92.73</td>
+</tr>
+<tr>
+<td style="text-align:left">有约束 · 128</td>
+<td style="text-align:left">128 → 128 → 128</td>
+<td style="text-align:right">501.47</td>
+<td style="text-align:right">501.06</td>
+<td style="text-align:right">514.08</td>
+<td style="text-align:right">515.52</td>
+<td style="text-align:right">457.10</td>
+<td style="text-align:right">94.49</td>
+</tr>
+<tr>
+<td style="text-align:left">无约束 · 1024</td>
+<td style="text-align:left">1024 → 1024 → 1024</td>
+<td style="text-align:right">672.57</td>
+<td style="text-align:right">675.96</td>
+<td style="text-align:right">692.51</td>
+<td style="text-align:right">698.53</td>
+<td style="text-align:right">623.57</td>
+<td style="text-align:right">263.21</td>
+</tr>
+<tr>
+<td style="text-align:left">有约束 · 1024</td>
+<td style="text-align:left">256 → 1024 → 1024</td>
+<td style="text-align:right">591.10</td>
+<td style="text-align:right">590.23</td>
+<td style="text-align:right">624.65</td>
+<td style="text-align:right">628.87</td>
+<td style="text-align:right">534.26</td>
+<td style="text-align:right">175.97</td>
+</tr>
+</tbody>
+</table></div>
+<p>无约束的宽度增加对应 <strong>+181.83 ms</strong>，有约束对应 <strong>+89.63 ms</strong>。Beam 1024 时有约束比无约束低 <strong>81.47 ms</strong>，但前者首步只保留 256 条路径，每父候选上限也是 256。两者实际工作量不同。正式数据在不同卡上并行测得，不能把差异全归给约束算子。只看相同固定宽度 128，当前有约束均值高 10.72 ms。</p>
+</section><section id="s2"><h2>2　同卡带栈定位</h2>
+<p>全部在 0 号卡串行采集。每组另做 10 次预热，再连续请求 3 次。四组复用同一组输入哈希，12 条请求的实际复用 token 均为 0。三次采集样本用于定位，不用于报告 P99。下表是每条请求的平均时间，单位 ms。</p>
+<div class="grid"><table>
+<thead>
+<tr>
+<th style="text-align:left">场景</th>
+<th style="text-align:right">请求窗口</th>
+<th style="text-align:right">Prefill</th>
+<th style="text-align:right">Decode 1</th>
+<th style="text-align:right">Decode 2</th>
+<th style="text-align:right">图外合计</th>
+<th style="text-align:right">Prefill 占比</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">无约束 · 128</td>
+<td style="text-align:right">458.98</td>
+<td style="text-align:right">389.74</td>
+<td style="text-align:right">27.27</td>
+<td style="text-align:right">27.98</td>
+<td style="text-align:right">14.00</td>
+<td style="text-align:right">84.9%</td>
+</tr>
+<tr>
+<td style="text-align:left">有约束 · 128</td>
+<td style="text-align:right">467.03</td>
+<td style="text-align:right">397.86</td>
+<td style="text-align:right">28.16</td>
+<td style="text-align:right">29.02</td>
+<td style="text-align:right">11.98</td>
+<td style="text-align:right">85.2%</td>
+</tr>
+<tr>
+<td style="text-align:left">无约束 · 1024</td>
+<td style="text-align:right">642.99</td>
+<td style="text-align:right">394.70</td>
+<td style="text-align:right">105.22</td>
+<td style="text-align:right">106.24</td>
+<td style="text-align:right">36.83</td>
+<td style="text-align:right">61.4%</td>
+</tr>
+<tr>
+<td style="text-align:left">有约束 · 1024</td>
+<td style="text-align:right">560.70</td>
+<td style="text-align:right">403.14</td>
+<td style="text-align:right">39.20</td>
+<td style="text-align:right">105.17</td>
+<td style="text-align:right">13.19</td>
+<td style="text-align:right">71.9%</td>
+</tr>
+</tbody>
+</table></div>
+<figure><figcaption>三段整图时间与图外开销 <small>同卡带栈均值 · ms</small></figcaption><div class="legend"><span><i style="background:#147d80"></i>Prefill</span><span><i style="background:#334d81"></i>Decode 1</span><span><i style="background:#6d77c5"></i>Decode 2</span><span><i style="background:#dd843b"></i>图外</span></div><div class="bar"><span>无约束 · 128</span><div class="track"><button type="button" class="part" data-v="无约束 · 128 · Prefill　389.74 ms" title="无约束 · 128 · Prefill　389.74 ms" aria-label="无约束 · 128 · Prefill　389.74 ms" style="width:59.0512%;background:#147d80">389.7</button><button type="button" class="part" data-v="无约束 · 128 · Decode 1　27.27 ms" title="无约束 · 128 · Decode 1　27.27 ms" aria-label="无约束 · 128 · Decode 1　27.27 ms" style="width:4.1311%;background:#334d81"></button><button type="button" class="part" data-v="无约束 · 128 · Decode 2　27.98 ms" title="无约束 · 128 · Decode 2　27.98 ms" aria-label="无约束 · 128 · Decode 2　27.98 ms" style="width:4.2395%;background:#6d77c5"></button><button type="button" class="part" data-v="无约束 · 128 · 图外　14.00 ms" title="无约束 · 128 · 图外　14.00 ms" aria-label="无约束 · 128 · 图外　14.00 ms" style="width:2.1213%;background:#dd843b"></button></div><b>459.0</b></div><div class="bar"><span>有约束 · 128</span><div class="track"><button type="button" class="part" data-v="有约束 · 128 · Prefill　397.86 ms" title="有约束 · 128 · Prefill　397.86 ms" aria-label="有约束 · 128 · Prefill　397.86 ms" style="width:60.2822%;background:#147d80">397.9</button><button type="button" class="part" data-v="有约束 · 128 · Decode 1　28.17 ms" title="有约束 · 128 · Decode 1　28.17 ms" aria-label="有约束 · 128 · Decode 1　28.17 ms" style="width:4.2675%;background:#334d81"></button><button type="button" class="part" data-v="有约束 · 128 · Decode 2　29.02 ms" title="有约束 · 128 · Decode 2　29.02 ms" aria-label="有约束 · 128 · Decode 2　29.02 ms" style="width:4.3970%;background:#6d77c5"></button><button type="button" class="part" data-v="有约束 · 128 · 图外　11.98 ms" title="有约束 · 128 · 图外　11.98 ms" aria-label="有约束 · 128 · 图外　11.98 ms" style="width:1.8149%;background:#dd843b"></button></div><b>467.0</b></div><div class="bar"><span>无约束 · 1024</span><div class="track"><button type="button" class="part" data-v="无约束 · 1024 · Prefill　394.70 ms" title="无约束 · 1024 · Prefill　394.70 ms" aria-label="无约束 · 1024 · Prefill　394.70 ms" style="width:59.8029%;background:#147d80">394.7</button><button type="button" class="part" data-v="无约束 · 1024 · Decode 1　105.22 ms" title="无约束 · 1024 · Decode 1　105.22 ms" aria-label="无约束 · 1024 · Decode 1　105.22 ms" style="width:15.9426%;background:#334d81">105.2</button><button type="button" class="part" data-v="无约束 · 1024 · Decode 2　106.24 ms" title="无约束 · 1024 · Decode 2　106.24 ms" aria-label="无约束 · 1024 · Decode 2　106.24 ms" style="width:16.0971%;background:#6d77c5">106.2</button><button type="button" class="part" data-v="无约束 · 1024 · 图外　36.83 ms" title="无约束 · 1024 · 图外　36.83 ms" aria-label="无约束 · 1024 · 图外　36.83 ms" style="width:5.5805%;background:#dd843b"></button></div><b>643.0</b></div><div class="bar"><span>有约束 · 1024</span><div class="track"><button type="button" class="part" data-v="有约束 · 1024 · Prefill　403.14 ms" title="有约束 · 1024 · Prefill　403.14 ms" aria-label="有约束 · 1024 · Prefill　403.14 ms" style="width:61.0825%;background:#147d80">403.1</button><button type="button" class="part" data-v="有约束 · 1024 · Decode 1　39.20 ms" title="有约束 · 1024 · Decode 1　39.20 ms" aria-label="有约束 · 1024 · Decode 1　39.20 ms" style="width:5.9393%;background:#334d81"></button><button type="button" class="part" data-v="有约束 · 1024 · Decode 2　105.17 ms" title="有约束 · 1024 · Decode 2　105.17 ms" aria-label="有约束 · 1024 · Decode 2　105.17 ms" style="width:15.9347%;background:#6d77c5">105.2</button><button type="button" class="part" data-v="有约束 · 1024 · 图外　13.18 ms" title="有约束 · 1024 · 图外　13.18 ms" aria-label="有约束 · 1024 · 图外　13.18 ms" style="width:1.9977%;background:#dd843b"></button></div><b>560.7</b></div><div id="tip" aria-live="polite">选择色块查看该段时延。各行共用同一刻度。</div></figure>
+<ul>
+<li><strong>宽度的影响集中在 Decode。</strong> 无约束从 128 到 1024，Prefill 只增加 4.96 ms，Decode 1 和 2 分别增加 77.96、78.26 ms，图外增加 22.83 ms。四项合计约 184.01 ms。</li>
+<li><strong>有约束的第一段 Decode 更小。</strong> 目标 1024 时，首段按 256 行输入回放，39.20 ms，相比无约束的 105.22 ms 少 66.02 ms。第二段都按 1024 行回放，分别为 105.17 与 106.24 ms。对照 <a href="https://github.com/vllm-project/vllm-gr/blob/78250c5652c671bc251331a75f2404e0947a3a52/vllm_gr/platforms/npu/acl_graph.py#L645-L669" rel="noreferrer noopener">图形状选择</a> 时要用这一段的输入宽度。</li>
+<li><strong>主机等待与设备执行重叠。</strong> 无约束 1024 的 <code>Event::synchronize</code> 平均 598.90 ms，位于 <a href="https://github.com/vllm-project/vllm-gr/blob/78250c5652c671bc251331a75f2404e0947a3a52/vllm_gr/platforms/npu/async_output.py#L144-L159" rel="noreferrer noopener">异步输出</a>。请求窗口只有 642.99 ms，其中三段图已占 606.16 ms。不能把等待时长额外加到设备耗时，也不能把它当作可直接消除的开销。</li>
+</ul>
+<p><strong>统计边界。</strong> 以请求标记的开始和结束为窗口。每段图按同一 Model ID 的 <code>MODEL_EXECUTE</code> 开始至对应 <code>MODEL_WAIT_COMPLETE</code> 结束计算，按顺序识别 Prefill、Decode 1、Decode 2，三段互不重叠。图外合计包含首图前、两次图间和末图后，含采样、返回处理及可能的主机等待。硬件事件按 Task Type 前缀筛选，只能直接量化已识别的矩阵乘类内核。不能把未归类时间解释成设备空闲，也不能据此给 Attention 或排序分配精确耗时。</p>
+</section><section id="s3"><h2>3　建议按以下顺序实施</h2>
+<h3>P0　降低长输入 Prefill 的计算和访存成本</h3>
+<p>每个 Prefill 窗口都识别到 96 次 GroupedMatmul，累计均值 <strong>123.27–127.70 ms</strong>，占该段约 <strong>31.6%</strong>。普通矩阵乘另外占 30.66–31.79 ms。分组矩阵乘是可直接定位的优化对象。<a href="https://github.com/vllm-project/vllm-gr/blob/78250c5652c671bc251331a75f2404e0947a3a52/vllm_gr/platforms/npu/ops/moe.py#L43-L101" rel="noreferrer noopener">MoE 前向</a> 当前依次完成路由、上投影、SwiGLU、下投影和逆路由。</p>
+<ol>
+<li>先为相同的路由输入记录每专家 token 分布与两次分组矩阵乘的输出大小。针对 10,240 行和 81,920 行分别对比原实现与上投影融合 SwiGLU 的实现。仅在当前算子和数据类型支持时启用融合，否则保留原路径。保持路由权重、专家顺序与归一化规则。</li>
+<li>单独拆分 <a href="https://github.com/vllm-project/vllm-gr/blob/78250c5652c671bc251331a75f2404e0947a3a52/vllm_gr/platforms/npu/attention.py#L218-L259" rel="noreferrer noopener">长序列注意力</a> 的 FIA、KV 写入和其他向量任务，按完整的 Ascend 硬件事件类型补齐统计。对固定 TND 形状预分配工作空间并验证跨层复用，避免在捕获下一档形状时出现额外分配峰值。</li>
+<li><strong>收益估算</strong>依赖关键路径。若这批 Prefill GroupedMatmul 的时长减少 10%，且全部转化为端到端收益，每条请求可减少约 12.3–12.8 ms。这是估算，尚未实测。</li>
+</ol>
+<h3>P0　对宽 Beam 单独优化 Decode</h3>
+<p>无约束 1024 的两段 Decode 共 211.46 ms，识别出的 GroupedMatmul 累计 43.92 ms。两段均明显长于 128 宽度。先分开测共享前缀注意力、后缀 KV 写入、专家计算，再决定算子投入。</p>
+<ul>
+<li>从 <a href="https://github.com/vllm-project/vllm-gr/blob/78250c5652c671bc251331a75f2404e0947a3a52/vllm_gr/platforms/npu/ops/xattention.py#L43-L101" rel="noreferrer noopener">XAttention 入口</a> 对照四档宽度，固定输入 10,240 和两步后缀，分开记录 <code>cache_unshared_kv</code>、<code>x_attention</code> 和 <a href="https://github.com/vllm-project/vllm-gr/blob/78250c5652c671bc251331a75f2404e0947a3a52/vllm_gr/platforms/npu/attention.py#L170-L194" rel="noreferrer noopener">输出复制</a>。现有实现已共享前缀 KV，优先检查同一前缀页在多个 beam 分组间的重复读取和访存带宽。</li>
+<li>按共享同一前缀的 query 分块，比较每块 64、128、256 行的访存与核利用率。只在算子支持时把输出直接写入预分配缓冲区。保持 1024 条 beam、完整注意力范围和一次整图回放，禁止为提速缩小搜索宽度。</li>
+<li>若相同宽度的第二段仍慢，分别对照 KV 追加和 beam 重排。以每段设备窗口和正式请求的均值、P99 同时下降为验收条件。</li>
+</ul>
+<h3>P1　减少图外选候选与返回处理</h3>
+<p>无约束 1024 的图外时间为 36.83 ms，其中两段 Decode 之间 <strong>10.61 ms</strong>，末图之后 <strong>16.73 ms</strong>。无约束 128 的同两段仅 1.38 与 2.85 ms。当前带栈数据足以定位到这些区间，仍需专门的算子对照来分离排序、拷贝和 Python 结果封装。</p>
+<ul>
+<li><strong>无约束。</strong> <a href="https://github.com/vllm-project/vllm-gr/blob/78250c5652c671bc251331a75f2404e0947a3a52/vllm_gr/platforms/npu/ops/candidate_topk.py#L203-L275" rel="noreferrer noopener">候选选择</a> 当前对 4096 列分块做稳定排序，再对保留元素做第二次稳定排序。用块内精确 Top-K 与归并替换全排序，保留完整词表的归一化，分数相同按较小 token ID 优先。先对照 NaN、无穷值、并列分数、非整块尾部和不同温度。已有 256 行分块实验表明显存可以下降，吞吐收益仍需同形状 A/B。</li>
+<li><strong>有约束。</strong> <a href="https://github.com/vllm-project/vllm-gr/blob/78250c5652c671bc251331a75f2404e0947a3a52/vllm_gr/platforms/npu/beam_runner.py#L619-L650" rel="noreferrer noopener">约束分支</a> 的合成表首层 256 项，后两层每个父节点恰有 8 个合法子节点。单独测试候选宽度从 <code>[256,256,256]</code> 变为 <code>[256,8,8]</code>，保留输出宽度 <code>[256,1024,1024]</code>。末步候选槽可从 262,144 降为 8,192。仅当表的真实最大出度允许、归一化和最终序列一致时采用。固定宽度 128 的快速路径需另测。</li>
+<li><strong>请求返回。</strong> 对照只取 token ID 与当前完整 compact 返回，测清结果构造占比。业务需要完整结果时保留原接口，考虑批量搬运和延迟创建 Python 对象。不得把缩减返回内容后的成绩记作原基线。</li>
+</ul>
+<h3>P1　有可复用前缀时，再做路由优化</h3>
+<p>相同输入的 hit 复用 10,112 个 token，四组均值比 miss 低 <strong>60.9%–81.2%</strong>。若真实流量保持同样输入分布且命中率提升 10 个百分点，按均值线性加权估算，每请求可少约 39.8–41.5 ms。建议先统计真实前缀长度与复用频率，再按模型版本、租户和前缀选择同一实例，同时限制队列等待。对必须 miss 的压测不预置缓存。</p>
+</section><section id="s4"><h2>4　显存控制与实验边界</h2>
+<p>全量结果覆盖 192 个组合，按来源分开使用。官方实现的 156 组中，batch 1、4、8 分别有 64、60、32 组。36 组在官方配置下受显存限制，汇总表中单独标注补测所用的实现。两组数据不合并计算平均提速。</p>
+<div class="grid"><table>
+<thead>
+<tr>
+<th style="text-align:left">实验方案</th>
+<th style="text-align:right">场景数</th>
+<th style="text-align:left">变化与适用范围</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">启动期复用 KV 页</td>
+<td style="text-align:right">10</td>
+<td style="text-align:left">batch 8 有约束。仅在首个请求前复用空白 KV 页，捕获后同步清零。运行时只接受精确 TND 桶，禁止填充越界。</td>
+</tr>
+<tr>
+<td style="text-align:left">无约束候选按 256 行处理</td>
+<td style="text-align:right">4</td>
+<td style="text-align:left">batch 4、Beam 1024，长输入。保留完整 logits 和 K，每块结果立即复制到独立缓冲区。</td>
+</tr>
+<tr>
+<td style="text-align:left">两种策略联合</td>
+<td style="text-align:right">20</td>
+<td style="text-align:left">batch 8 无约束。所有请求仍在一个批次内，模型前向保持整图。</td>
+</tr>
+<tr>
+<td style="text-align:left">两种策略加图内 MoE 分块</td>
+<td style="text-align:right">2</td>
+<td style="text-align:left">batch 8、输入 10,240、无约束 1024。将 81,920 行分为 5 个 16,384 行块，沿原顺序拼接，仍为一次 Prefill 整图回放。</td>
+</tr>
+</tbody>
+</table></div>
+<p>按 <a href="https://github.com/vllm-project/vllm-gr/blob/78250c5652c671bc251331a75f2404e0947a3a52/vllm_gr/platforms/npu/ops/candidate_topk.py#L149-L201" rel="noreferrer noopener">候选工作空间分配</a> 的张量尺寸估算，batch 8、Beam 1024、词表 151,936 时，原候选工作区约 <strong>23.82 GiB</strong>。用 256 行工作区加完整输出约 <strong>0.815 GiB</strong>。这是张量容量估算，未计权重、完整 logits、KV、图池和其他活跃内存。最长输入的原始捕获配置还会单独保留 648 个 <a href="https://github.com/vllm-project/vllm-gr/blob/78250c5652c671bc251331a75f2404e0947a3a52/vllm_gr/platforms/npu/acl_graph.py#L258-L271" rel="noreferrer noopener">临时 KV 页</a>，按每 token 98,304 字节约 7.59 GiB。</p>
+<p>最重的无约束组合在联合优化后仍曾申请 2.32 GiB 失败，当时只剩 1.62 GiB。增加图内 MoE 分块后该组合通过，miss 均值为 <strong>5,334.94 ms</strong>。三个实验脚本均只在独立基准进程内生效，未改动官方仓库。</p>
+<p><strong>上线前要补的验证。</strong> 候选分块已在设备上用 5 行满词表数据逐项比对 token ID、分数和有效位。全部场景均检查输出条数、3 个 token、有限分数、约束合法性和缓存复用量。未做全模型逐样本精度等价验证，尤其需检查 MoE 分块后的数值误差、临界并列名次和多租户 KV 隔离。启动期复用仅适用于无活跃请求、精确桶且能够验证边界的实验环境。</p>
+</section><section id="s5"><h2>5　回归与验收</h2>
+<ol>
+<li><strong>同卡对照。</strong> 固定同一物理卡、提交、权重和输入哈希。先重复四个重点场景，每次只改一个因素，交替测对照组与实验组至少三轮。建议以均值下降至少 5%、P99 恶化不超过 2% 为初筛目标，收益须超过轮间波动。</li>
+<li><strong>功能门槛。</strong> 对照完整 beam 序列、顺序、分数误差及业务 Recall，复核重复分数、非有限值和受限边界。图内分块、候选宽度缩减、算子融合分别验证。未达精度或缓存隔离要求时不启用该改动。</li>
+<li><strong>回放门槛。</strong> 每条批调用必须有一次 Prefill、两次 Decode，图未命中和回退均为 0。记录 HBM 已分配峰值、预留峰值、启动时间及长期稳定性。显存实验优先看能否稳定完成原组合。</li>
+<li><strong>全量复测。</strong> 输入 1024、4096、8192、10240，目标 Beam 128、256、512、1024，batch 1、4、8，两种约束和两种缓存状态。每场景独立计算 mean、P50、P99、最大、最小。每批内请求共享同步完成时延，batch 4 和 8 实际只有 100 和 50 次计时调用，尾部统计的独立观测数相应减少。</li>
+</ol>
+</section><footer>Qwen3-30B-A3B　·　192 个可追溯场景　·　12 条带栈请求</footer></main><script>
+for (const el of document.querySelectorAll(".part")) {
+  const update=()=>{document.getElementById("tip").textContent=el.dataset.v};
+  for (const action of ["focus","mouseenter","click"]) el.addEventListener(action,update);
+}
+</script></body></html>

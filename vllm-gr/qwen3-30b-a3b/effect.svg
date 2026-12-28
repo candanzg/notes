@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="590" viewBox="0 0 1040 590" font-family="Segoe UI, Arial, sans-serif" style="font-variant-numeric:tabular-nums; background:white"><title>Four direct comparisons against the original code</title>
+<rect x="0" y="0" width="1040" height="590" fill="#FFFFFF" rx="0" stroke="none" stroke-width="1"/>
+<rect x="1" y="1" width="1038" height="588" fill="#FFFFFF" rx="18" stroke="#D8E5EC" stroke-width="2"/>
+<rect x="28" y="22" width="9" height="17" fill="#038579" rx="3" stroke="none" stroke-width="1"/>
+<text x="48" y="36" font-size="16" fill="#046D62" font-weight="700" text-anchor="start">QWEN3-30B-A3B   /   ASCEND 950DT     •     03    PAIRED E2E MEASUREMENT</text>
+<text x="28" y="77" font-size="31" fill="#112D42" font-weight="700" text-anchor="start">Four direct comparisons against the original code</text>
+<text x="29" y="108" font-size="18" fill="#466274" font-weight="400" text-anchor="start">10,240 tokens  /  batch 1  /  prefix miss  /  mean request latency  /  lower is better</text>
+<rect x="28" y="133" width="984" height="81" fill="#112D42" rx="11" stroke="none" stroke-width="1"/>
+<text x="50" y="164" font-size="15" fill="#B3DBE5" font-weight="700" text-anchor="start">EQUAL-WEIGHT MEAN</text>
+<text x="50" y="195" font-size="24" fill="#FFFFFF" font-weight="700" text-anchor="start">483.541 → 462.183 ms</text>
+<text x="617" y="182" font-size="22" fill="#FFFFFF" font-weight="600" text-anchor="middle">21.358 ms saved</text>
+<text x="990" y="186" font-size="29" fill="#8DEAD0" font-weight="700" text-anchor="end">4.417% lower</text>
+<text x="30" y="253" font-size="17" fill="#466274" font-weight="600" text-anchor="start">Search</text>
+<text x="185" y="253" font-size="17" fill="#466274" font-weight="600" text-anchor="start">Beam</text>
+<text x="287" y="253" font-size="17" fill="#466274" font-weight="600" text-anchor="start">Original</text>
+<text x="410" y="253" font-size="17" fill="#466274" font-weight="600" text-anchor="start">Proposed</text>
+<text x="557" y="253" font-size="17" fill="#466274" font-weight="600" text-anchor="start">Time saved per request</text>
+<text x="932" y="253" font-size="17" fill="#466274" font-weight="600" text-anchor="start">Drop</text>
+<path d="M28 267 L1010 267" stroke="#D8E5EC" fill="none" stroke-width="1"/>
+<text x="30" y="303" font-size="20" fill="#112D42" font-weight="600" text-anchor="start">Free</text>
+<text x="236" y="303" font-size="20" fill="#112D42" font-weight="600" text-anchor="end">128</text>
+<text x="362" y="303" font-size="20" fill="#112D42" font-weight="500" text-anchor="end">460.293</text>
+<text x="498" y="303" font-size="20" fill="#112D42" font-weight="600" text-anchor="end">445.177</text>
+<rect x="558" y="287" width="255" height="18" fill="#DDE9ED" rx="4" stroke="none" stroke-width="1"/>
+<rect x="558" y="287" width="128.48257526499995" height="18" fill="#088375" rx="4" stroke="none" stroke-width="1"/>
+<text x="896" y="303" font-size="19" fill="#046D62" font-weight="600" text-anchor="end">15.12</text>
+<text x="995" y="303" font-size="20" fill="#046D62" font-weight="700" text-anchor="end">3.28%</text>
+<rect x="28" y="325" width="984" height="55" fill="#F1F6F9" rx="3" stroke="none" stroke-width="1"/>
+<text x="30" y="360" font-size="20" fill="#112D42" font-weight="600" text-anchor="start">Table</text>
+<text x="236" y="360" font-size="20" fill="#112D42" font-weight="600" text-anchor="end">128</text>
+<text x="362" y="360" font-size="20" fill="#112D42" font-weight="500" text-anchor="end">479.223</text>
+<text x="498" y="360" font-size="20" fill="#112D42" font-weight="600" text-anchor="end">453.346</text>
+<rect x="558" y="344" width="255" height="18" fill="#DDE9ED" rx="4" stroke="none" stroke-width="1"/>
+<rect x="558" y="344" width="219.9501479149999" height="18" fill="#088375" rx="4" stroke="none" stroke-width="1"/>
+<text x="896" y="360" font-size="19" fill="#046D62" font-weight="600" text-anchor="end">25.88</text>
+<text x="995" y="360" font-size="20" fill="#046D62" font-weight="700" text-anchor="end">5.40%</text>
+<text x="30" y="417" font-size="20" fill="#112D42" font-weight="600" text-anchor="start">Free</text>
+<text x="236" y="417" font-size="20" fill="#112D42" font-weight="600" text-anchor="end">256</text>
+<text x="362" y="417" font-size="20" fill="#112D42" font-weight="500" text-anchor="end">516.089</text>
+<text x="498" y="417" font-size="20" fill="#112D42" font-weight="600" text-anchor="end">487.309</text>
+<rect x="558" y="401" width="255" height="18" fill="#DDE9ED" rx="4" stroke="none" stroke-width="1"/>
+<rect x="558" y="401" width="244.6357678449997" height="18" fill="#088375" rx="4" stroke="none" stroke-width="1"/>
+<text x="896" y="417" font-size="19" fill="#046D62" font-weight="600" text-anchor="end">28.78</text>
+<text x="995" y="417" font-size="20" fill="#046D62" font-weight="700" text-anchor="end">5.58%</text>
+<rect x="28" y="439" width="984" height="55" fill="#F1F6F9" rx="3" stroke="none" stroke-width="1"/>
+<text x="30" y="474" font-size="20" fill="#112D42" font-weight="600" text-anchor="start">Table</text>
+<text x="236" y="474" font-size="20" fill="#112D42" font-weight="600" text-anchor="end">256</text>
+<text x="362" y="474" font-size="20" fill="#112D42" font-weight="500" text-anchor="end">478.557</text>
+<text x="498" y="474" font-size="20" fill="#112D42" font-weight="600" text-anchor="end">462.899</text>
+<rect x="558" y="458" width="255" height="18" fill="#DDE9ED" rx="4" stroke="none" stroke-width="1"/>
+<rect x="558" y="458" width="133.0992148600005" height="18" fill="#088375" rx="4" stroke="none" stroke-width="1"/>
+<text x="896" y="474" font-size="19" fill="#046D62" font-weight="600" text-anchor="end">15.66</text>
+<text x="995" y="474" font-size="20" fill="#046D62" font-weight="700" text-anchor="end">3.27%</text>
+<path d="M28 497 L1010 497" stroke="#D8E5EC" fill="none" stroke-width="1"/>
+<text x="29" y="529" font-size="17" fill="#466274" font-weight="400" text-anchor="start">Time in ms. Bars start at zero and share a 30 ms upper bound. A1 → B1 → B2 → A2, same device per row.</text>
+<text x="29" y="563" font-size="16" fill="#112D42" font-weight="600" text-anchor="start">8,000 timed requests   /   10 warm-ups + 500 timed per round   /   no profiler   /   matching beams and scores</text>
+</svg>

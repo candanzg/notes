@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>长序列与 Beam 的四卡分片方案 · Qwen3-30B-A3B</title><link rel="stylesheet" href="notes.css"><style>
+ .qgr-return{display:flex;align-items:center;justify-content:space-between;gap:12px;width:auto;margin:0;padding:10px max(16px,calc((100% - 1120px)/2));background:#0b293e;color:#b1c8d6;font:500 13px/1.6 system-ui,'Microsoft Yahei',sans-serif;letter-spacing:0;border-bottom:1px solid #274657}
+ .qgr-return a,.qgr-return a:visited{color:#fff;font-size:13px;font-weight:600;letter-spacing:0;text-decoration:none;padding:0;border:none;background:none;line-height:1.6}
+ .qgr-return a:hover,.qgr-return a:focus-visible{color:#8ce8d5;text-decoration:underline}
+ @media(max-width:480px){.qgr-return span{display:none}}
+ @media print{.qgr-return{display:none}}
+ </style></head><body class="note" data-qgr="parallel"><div class="qgr-return"><a href="index.html">←  Qwen3-30B-A3B 专题</a><span>vLLM-GR   /   Ascend 950DT</span></div><main>
+ <div class="eyebrow">vLLM-GR   /   2026.12.28   /   已验证方案</div><h1>长序列与 Beam 的四卡分片方案</h1><article><p><strong>未命中时，四卡把有约束搜索的平均时延从三卡的 195.993 ms 降到 159.085 ms。</strong> 两组使用不同的卡和时段。这个数字比较了整套配置，单项改动的收益需要看同卡 ABBA 对照。</p>
+<p>每张卡保留完整 BF16 权重。四个进程协作处理同一条请求，预填充按输入页切分，解码按 Beam 切分。以下结果来自 vLLM-GR 的专项实验版本，基线提交为 <code>dc99b2566aaa</code>。</p>
+<h2>如何分配 10,240 个输入位置和 128 条 Beam</h2>
+<div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
+<thead>
+<tr>
+<th>rank</th>
+<th>Prefill 逻辑页</th>
+<th style="text-align:right">token 数</th>
+<th>Beam 索引</th>
+<th>16 行修正块</th>
+<th>优化版的修正实现</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>0–9、70–79</td>
+<td style="text-align:right">2,560</td>
+<td>0–31</td>
+<td>592</td>
+<td>单块</td>
+</tr>
+<tr>
+<td>1</td>
+<td>10–19、60–69</td>
+<td style="text-align:right">2,560</td>
+<td>32–63</td>
+<td>482、540</td>
+<td>PackedRows</td>
+</tr>
+<tr>
+<td>2</td>
+<td>20–29、50–59</td>
+<td style="text-align:right">2,560</td>
+<td>64–95</td>
+<td>239、417</td>
+<td>PackedRows</td>
+</tr>
+<tr>
+<td>3</td>
+<td>30–39、40–49</td>
+<td style="text-align:right">2,560</td>
+<td>96–127</td>
+<td>340</td>
+<td>单块</td>
+</tr>
+</tbody>
+</table>
+</div><p>固定 80 页、每页 128 行。各 rank 通过 HCCL 归集 K/V 平面并按逆序表恢复全局页序。每个 rank 各处理 32 个 Beam，合并后为完整 128 行。对照版启用下文的 A、B、C 三项改动，优化版再启用 H。两版的代码差异只涉及 cp_adapter.py 和新增的 packed_rows.py。优化版在 0–46 层合并 rank 1、2 的多目标修正，单目标分片保留原处理。最后一层各 rank 先发布 K/V，由 rank 0 完成最后 192 行查询和最终单行输出。</p>
+<h2>四项改动如何配合</h2>
+<h3>A　保持输出逐位一致的长序列与 Beam 分片</h3>
+<p>将 80 页配对分给四个进程。每层恢复真实 K/V 页，按原归约边界修正注意力和 O 投影。两次解码按父 Beam 分片，同步稠密后缀缓存，沿用 GR 的筛选和重排。</p>
+<h3>B　按物理页融合写入与重排</h3>
+<p>将 rank 顺序的 K/V、页表映射和修正所需的按头布局合到一个设备核。对照分开的 index_select、copy 和 scatter。核对输入有效位和 scratch 逻辑。</p>
+<h3>C　让查询投影与 K/V 通信重叠</h3>
+<p>在 K/V 写好以后启动 HCCL 收集，主流同时算 Q，使用前等待通信。静态分支不能证明真重叠，必须检查任务时间线及实际时延。</p>
+<h3>H　合并同一层的 Attention 分核修正</h3>
+<p>在不改变归约边界、可见上下文和 BF16 类型的前提下，尝试把同一卡上的多个 16 行片段合并为一次修正调用。要求对照完整 10,240 行的 FIA 逐位验证。</p>
+<h2>三卡与四卡正式结果</h2>
+<p>四卡最终版本的无约束和有约束均值分别为 <strong>158.879、159.085 ms</strong>，单次请求 P99 分别为 <strong>164.781、164.063 ms</strong>。每种模式均有 1,000/1,000 条低于 200 ms，0/1,000 条低于 100 ms。以下均为正式 B1+B2 的单次请求分布，不纳入预热、短测或采样请求。</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
+<thead>
+<tr>
+<th>模式</th>
+<th style="text-align:right">三卡 → 四卡均值 (ms)</th>
+<th style="text-align:right">均值降幅</th>
+<th style="text-align:right">三卡 → 四卡单次 P99 (ms)</th>
+<th style="text-align:right">单次 P99 降幅</th>
+<th style="text-align:right">四卡最大值 (ms)</th>
+<th style="text-align:right">每请求名义卡时增幅</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>无约束</td>
+<td style="text-align:right">195.154 → 158.879</td>
+<td style="text-align:right">18.59%</td>
+<td style="text-align:right">201.464 → 164.781</td>
+<td style="text-align:right">18.21%</td>
+<td style="text-align:right">166.163</td>
+<td style="text-align:right">8.55%</td>
+</tr>
+<tr>
+<td>有约束</td>
+<td style="text-align:right">195.993 → 159.085</td>
+<td style="text-align:right">18.83%</td>
+<td style="text-align:right">201.478 → 164.063</td>
+<td style="text-align:right">18.57%</td>
+<td style="text-align:right">166.619</td>
+<td style="text-align:right">8.22%</td>
+</tr>
+<tr>
+<td>名义卡时按卡数乘以整机请求时延计算。增加一张卡降低了单请求时延，两种搜索模式的名义卡时都随之增加。该指标不代表实测功耗或吞吐量。</td>
+<td style="text-align:right"></td>
+<td style="text-align:right"></td>
+<td style="text-align:right"></td>
+<td style="text-align:right"></td>
+<td style="text-align:right"></td>
+<td style="text-align:right"></td>
+</tr>
+</tbody>
+</table>
+</div><h2>单独看合并修正的收益</h2>
+<p>每条请求由同机所有进程协作处理。固定 Qwen3-30B-A3B、输入 10,240 Token、Batch 1、Beam 128 连续三步、整图回放、前缀缓存未命中。每种搜索模式按 A1、B1、B2、A2 依次运行。每轮独立预热 10 次，随后计时 500 次，未开启 profiler。A 使用 A+B+C 方案，B 增加 H，在有多个注意力修正块的进程合并调用。每个版本包含 500 个相同输入的两次观测。</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
+<thead>
+<tr>
+<th>四卡搜索</th>
+<th style="text-align:right">合并前均值 (ms)</th>
+<th style="text-align:right">合并后均值 (ms)</th>
+<th style="text-align:right">缩短 (ms)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>有约束</td>
+<td style="text-align:right">160.350</td>
+<td style="text-align:right">159.085</td>
+<td style="text-align:right">1.266</td>
+</tr>
+<tr>
+<td>无约束</td>
+<td style="text-align:right">159.734</td>
+<td style="text-align:right">158.879</td>
+<td style="text-align:right">0.855</td>
+</tr>
+</tbody>
+</table>
+</div><p>预热和采样不计入正式请求。整机时延从最早一个进程发起到最后一个进程完成。单次 P99 对两轮的 1,000 个时延合并排序，分位点用线性插值。两种模式按相同输入逐条核验有序候选与累计分数，分别与对应的参考输出一致。</p>
+<p><a href="abba.html">正式 ABBA 明细</a>保留各轮时延及输入配对。另一次<a href="cache.html">缓存对照</a>每场景计时 100 次，命中与未命中的输入处理量不同，不能用命中结果判断未命中的 100 ms 目标。</p>
+<h2>哪些部分仍值得优化</h2>
+<p>在后续<a href="profile.html#parallel">带栈采样</a>中，去掉首层后，141 个同步点有 140 个是 rank 0 最后到达。其他进程等待 KV 时，rank 0 仍在计算。优先验证 <a href="proposals.html#A">rank 0 的 Attention 修正</a>和 <a href="proposals.html#D">O 投影</a>能否缩短最慢进程的执行时间。</p>
+</article><div class="related"><a href="abba.html">三卡与四卡逐轮实测</a> <a href="cache.html">单卡与四卡缓存对照</a> <a href="proposals.html">后续实验</a> </div></main></body></html>

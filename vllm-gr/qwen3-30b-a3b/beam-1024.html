@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Beam 1024 场景核对 · Ascend 950DT</title><style>
+*{box-sizing:border-box}body{background:#f1f6f8;color:#163348;font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;margin:0}main{max-width:1160px;margin:0 auto;padding:24px}article{background:#103247;color:white;padding:24px 30px;border-radius:16px}small{letter-spacing:1px;color:#abdbd8}h1{margin:5px 0 8px;font-size:clamp(22px,3vw,30px)}h2{margin:0 0 6px;font-size:21px}p{margin:12px 0}a{color:#126d75}article a{color:#b1f3eb}section{background:white;border-radius:14px;margin:18px 0;padding:23px;border:1px solid #dee9ec}header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header a{font-size:14px;color:white;background:#106765;border-radius:9px;text-decoration:none;padding:7px 14px}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}td,th{white-space:nowrap;border-bottom:1px solid #e6edf0;text-align:right;padding:8px 10px}thead{background:#e6f0f1}.start{border-top:2px solid #b7d0d7}.time{font-weight:650;color:#113c64}tbody tr:hover{background:#f3f8fc}td:nth-child(3),th:nth-child(3){text-align:center}span{font-size:13px;padding:3px 9px;border-radius:6px}.native{background:#e3f5ee;color:#0a6151}.exp{background:#fff0d8;color:#8a4c00}footer{font-size:14px;color:#425c6d}@media(max-width:680px){main{padding:9px}section,article{padding:14px}td,th{padding:7px}}@media print{body{background:white}article{color:#163348;background:white;padding:0}article a,small{color:#26576e}section{break-inside:avoid;padding:5px}.scroll{overflow:visible}td,th{font-size:10pt;padding:4px}}
+</style><style>
+ .qgr-return{display:flex;align-items:center;justify-content:space-between;gap:12px;width:auto;margin:0;padding:10px max(16px,calc((100% - 1120px)/2));background:#0b293e;color:#b1c8d6;font:500 13px/1.6 system-ui,'Microsoft Yahei',sans-serif;letter-spacing:0;border-bottom:1px solid #274657}
+ .qgr-return a,.qgr-return a:visited{color:#fff;font-size:13px;font-weight:600;letter-spacing:0;text-decoration:none;padding:0;border:none;background:none;line-height:1.6}
+ .qgr-return a:hover,.qgr-return a:focus-visible{color:#8ce8d5;text-decoration:underline}
+ @media(max-width:480px){.qgr-return span{display:none}}
+ @media print{.qgr-return{display:none}}
+ </style></head><body data-qgr="beam-1024"><div class="qgr-return"><a href="index.html">←  Qwen3-30B-A3B 专题</a><span>vLLM-GR   /   Ascend 950DT</span></div><main><article><small>Ascend 950DT　/　vLLM-GR 78250c56　/　整图下沉</small><h1>Qwen3-30B-A3B · 目标 Beam 1024</h1>
+每行对应 miss、hit 两个场景。每组预热 10 批，计时 400 条请求。时延单位为 ms，取自主性能测试。<p><a href="#table">有约束 · 24 组</a> <a href="#none">无约束 · 24 组</a> <a href="wide-beam.csv">192 场景 CSV</a> </p></article><section id="table"><header><div><h2>有约束　256 → 1024 → 1024</h2><strong>24 / 24 组有结果</strong>　官方实现 20 组 · 显存优化实验 4 组</div></header>
+ <p>每个父节点最多选 256 项，合成表只有 256 个合法首 token。首步保留 256，后两步各保留 1024。<b>有约束固定三步 1024 未测试。</b></p>
+ <div class="scroll"><table><thead><tr><th>Batch</th><th>输入</th><th>结果来源</th><th>Miss 均值</th><th>Miss P99</th><th>Hit 均值</th><th>Hit P99</th></tr></thead><tbody><tr class="start"><th>1</th><td>1024</td><td><span class="native" title="official">官方实现</span></td><td class="time">123.23</td><td>141.72</td><td class="time">98.50</td><td>122.56</td></tr>
+<tr><th>1</th><td>4096</td><td><span class="native" title="official">官方实现</span></td><td class="time">238.31</td><td>249.84</td><td class="time">126.75</td><td>141.26</td></tr>
+<tr><th>1</th><td>8192</td><td><span class="native" title="official">官方实现</span></td><td class="time">451.57</td><td>479.45</td><td class="time">159.00</td><td>180.09</td></tr>
+<tr><th>1</th><td>10240</td><td><span class="native" title="official">官方实现</span></td><td class="time">591.10</td><td>624.65</td><td class="time">175.97</td><td>199.08</td></tr>
+<tr class="start"><th>4</th><td>1024</td><td><span class="native" title="official">官方实现</span></td><td class="time">304.49</td><td>313.23</td><td class="time">223.45</td><td>236.63</td></tr>
+<tr><th>4</th><td>4096</td><td><span class="native" title="official">官方实现</span></td><td class="time">778.40</td><td>792.14</td><td class="time">326.66</td><td>338.42</td></tr>
+<tr><th>4</th><td>8192</td><td><span class="native" title="official">官方实现</span></td><td class="time">1654.00</td><td>1672.13</td><td class="time">488.54</td><td>502.73</td></tr>
+<tr><th>4</th><td>10240</td><td><span class="native" title="official">官方实现</span></td><td class="time">2153.66</td><td>2189.13</td><td class="time">567.31</td><td>594.60</td></tr>
+<tr class="start"><th>8</th><td>1024</td><td><span class="native" title="official">官方实现</span></td><td class="time">549.37</td><td>556.78</td><td class="time">386.56</td><td>389.92</td></tr>
+<tr><th>8</th><td>4096</td><td><span class="native" title="official">官方实现</span></td><td class="time">1527.93</td><td>1554.01</td><td class="time">614.17</td><td>625.57</td></tr>
+<tr><th>8</th><td>8192</td><td><span class="exp" title="startup-kv">显存优化实验</span></td><td class="time">3376.05</td><td>3422.55</td><td class="time">963.49</td><td>994.37</td></tr>
+<tr><th>8</th><td>10240</td><td><span class="exp" title="startup-kv">显存优化实验</span></td><td class="time">4244.59</td><td>4314.61</td><td class="time">1092.33</td><td>1110.39</td></tr>
+</tbody></table></div></section><section id="none"><header><div><h2>无约束　1024 → 1024 → 1024</h2><strong>24 / 24 组有结果</strong>　官方实现 12 组 · 显存优化实验 12 组</div></header>
+ <p>三步固定 1024，后处理分块仅改变每次处理的行数。原生 batch 4 的两个长输入和 batch 8 的全部输入所在组显存不足，实验补测单列。</p>
+ <div class="scroll"><table><thead><tr><th>Batch</th><th>输入</th><th>结果来源</th><th>Miss 均值</th><th>Miss P99</th><th>Hit 均值</th><th>Hit P99</th></tr></thead><tbody><tr class="start"><th>1</th><td>1024</td><td><span class="native" title="official">官方实现</span></td><td class="time">170.67</td><td>188.68</td><td class="time">145.55</td><td>163.62</td></tr>
+<tr><th>1</th><td>4096</td><td><span class="native" title="official">官方实现</span></td><td class="time">299.90</td><td>318.08</td><td class="time">198.78</td><td>200.73</td></tr>
+<tr><th>1</th><td>8192</td><td><span class="native" title="official">官方实现</span></td><td class="time">529.80</td><td>561.22</td><td class="time">239.54</td><td>260.50</td></tr>
+<tr><th>1</th><td>10240</td><td><span class="native" title="official">官方实现</span></td><td class="time">672.57</td><td>692.51</td><td class="time">263.21</td><td>276.78</td></tr>
+<tr class="start"><th>4</th><td>1024</td><td><span class="native" title="official">官方实现</span></td><td class="time">476.12</td><td>478.37</td><td class="time">394.01</td><td>396.91</td></tr>
+<tr><th>4</th><td>4096</td><td><span class="native" title="official">官方实现</span></td><td class="time">1002.92</td><td>1016.28</td><td class="time">553.26</td><td>557.62</td></tr>
+<tr><th>4</th><td>8192</td><td><span class="exp" title="rowblock256">显存优化实验</span></td><td class="time">2008.27</td><td>2042.27</td><td class="time">805.33</td><td>831.42</td></tr>
+<tr><th>4</th><td>10240</td><td><span class="exp" title="rowblock256">显存优化实验</span></td><td class="time">2633.71</td><td>2671.40</td><td class="time">950.57</td><td>969.07</td></tr>
+<tr class="start"><th>8</th><td>1024</td><td><span class="exp" title="startup-kv+rowblock256">显存优化实验</span></td><td class="time">895.43</td><td>908.11</td><td class="time">731.13</td><td>738.13</td></tr>
+<tr><th>8</th><td>4096</td><td><span class="exp" title="startup-kv+rowblock256">显存优化实验</span></td><td class="time">1989.68</td><td>2016.35</td><td class="time">1080.62</td><td>1096.01</td></tr>
+<tr><th>8</th><td>8192</td><td><span class="exp" title="startup-kv+rowblock256">显存优化实验</span></td><td class="time">3903.22</td><td>3945.46</td><td class="time">1599.02</td><td>1619.60</td></tr>
+<tr><th>8</th><td>10240</td><td><span class="exp" title="startup-kv+rowblock256+moe16384">显存优化实验</span></td><td class="time">5334.94</td><td>5397.20</td><td class="time">1904.07</td><td>1937.45</td></tr>
+</tbody></table></div></section>
+<section id="memory"><h2>显存不足发生在什么阶段？</h2>
+<p>每个进程在一张 80.25 GiB 的卡上独立运行，TP 为 1。下面选取有约束、batch 8 的两次失败。多长度配置的最大输入为 10,240，单长度配置只测 8,192。两个缓存状态在同一引擎内先后计时，整图预热失败时，miss 和 hit 都没有正式样本。</p>
+<div class="scroll"><table><thead><tr><th>配置</th><th>最大输入</th><th>KV 预算</th><th>图临时页估算</th><th>已分配</th><th>当时空闲</th><th>还要申请</th></tr></thead>
+<tbody><tr><th>多长度配置</th><td>10240</td><td>7.92 GiB</td><td>7.59 GiB</td><td>77.81 GiB</td><td>600.79 MiB</td><td>1.88 GiB</td></tr>
+<tr><th>单长度配置</th><td>8192</td><td>6.12 GiB</td><td>6.09 GiB</td><td>78.12 GiB</td><td>246.37 MiB</td><td>256 MiB</td></tr></tbody></table></div>
+<p>已分配、空闲量和申请量取自原始日志摘录。已分配量包含既有缓存，不能再与前两列叠加。单长度配置的调用栈定位到整图预热阶段的 <a href="https://github.com/vllm-project/vllm-gr/blob/78250c5652c671bc251331a75f2404e0947a3a52/vllm_gr/platforms/npu/ops/moe.py#L94-L99" rel="noreferrer noopener">MoE 输出重排</a>。</p>
+<p>按 <a href="https://huggingface.co/Qwen/Qwen3-30B-A3B/raw/main/model.safetensors.index.json" rel="noreferrer noopener">BF16 权重索引</a>和<a href="https://huggingface.co/Qwen/Qwen3-30B-A3B/raw/main/config.json" rel="noreferrer noopener">模型结构</a>估计，权重约 56.87 GiB。每 token 的 KV 为 48 层 × 4 个 KV 头 × 128 维 × K/V 两份 × 2 字节，即 96 KiB。按每页 128 个 token，整图为上限 81,920 个 token <a href="https://github.com/vllm-project/vllm-gr/blob/78250c5652c671bc251331a75f2404e0947a3a52/vllm_gr/platforms/npu/acl_graph.py#L264-L269" rel="noreferrer noopener">额外预留 648 页</a>。权重、多长度配置的 KV 预算和临时页合计约 72.39 GiB，余量还需容纳图池、解码状态、运行时和 MoE 中间张量。</p>
+<p>有约束补测在引擎启动阶段复用了尚未服务请求的 KV 页。先同步清零再开始服务，运行时限制为精确形状。补测完成 8,192 和 10,240 两档输入。两组均为 256 → 1024 → 1024。无约束路径还会额外申请<a href="https://github.com/vllm-project/vllm-gr/blob/78250c5652c671bc251331a75f2404e0947a3a52/vllm_gr/platforms/npu/ops/candidate_topk.py#L149-L177" rel="noreferrer noopener">全词表候选工作空间</a>，batch 8、宽度 1024 时估算 23.82 GiB；这部分不能计入有约束路径。</p></section>
+<footer>
+<p>官方实现报告仅统计原生配置成功的场景。显存不足的组由独立实验补测。两种实现分别标注，不合并计算性能收益。显存优化实验包括捕获时复用空白 KV 页、候选按行处理，最重的无约束组合还使用了图内 MoE 分块。实验未做全模型逐样本精度等价验证。</p>
+<p>每类 9,600 条计时请求，共 4,400 次 Prefill、8,800 次 Decode 回放。CSV 保留三步宽度、实现标签、五项统计和回放计数。</p>
+<p><a href="wide-beam.html">宽 Beam 性能分析与方案</a> <a href="wide-beam.csv">全部 192 组结果 CSV</a> </p></footer></main></body></html>

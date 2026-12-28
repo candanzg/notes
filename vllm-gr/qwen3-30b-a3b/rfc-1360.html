@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Qwen3 单卡推理的五项优化设计 · Qwen3-30B-A3B</title><link rel="stylesheet" href="notes.css"><style>
+ .qgr-return{display:flex;align-items:center;justify-content:space-between;gap:12px;width:auto;margin:0;padding:10px max(16px,calc((100% - 1120px)/2));background:#0b293e;color:#b1c8d6;font:500 13px/1.6 system-ui,'Microsoft Yahei',sans-serif;letter-spacing:0;border-bottom:1px solid #274657}
+ .qgr-return a,.qgr-return a:visited{color:#fff;font-size:13px;font-weight:600;letter-spacing:0;text-decoration:none;padding:0;border:none;background:none;line-height:1.6}
+ .qgr-return a:hover,.qgr-return a:focus-visible{color:#8ce8d5;text-decoration:underline}
+ @media(max-width:480px){.qgr-return span{display:none}}
+ @media print{.qgr-return{display:none}}
+ </style></head><body class="note" data-qgr="rfc-1360"><div class="qgr-return"><a href="index.html">←  Qwen3-30B-A3B 专题</a><span>vLLM-GR   /   Ascend 950DT</span></div><main>
+ <div class="eyebrow">RFC #1360   /   2026.12.27   /   英文原文节选</div><h1>Qwen3 单卡推理的五项优化设计</h1><article lang="en"><p><strong>单卡优化设计。</strong> <a href="https://github.com/vllm-project/vllm-gr/issues/1360" rel="noreferrer noopener">RFC #1360</a> 的方案与效果节选。完整的 <a href="benchmark.html">64 场景基线</a>和<a href="prefill-abba.html">逐项验证结果</a>可单独查看。</p>
+<p>For Qwen3-30B-A3B generating three tokens from a 10,240-token prompt, the first forward pass takes about <strong>409 ms of a 483 ms request</strong> in a separate device-event run. There are only two decode passes. That makes prefill the main opportunity to reduce <strong>end-to-end (E2E) beam search latency</strong>. In particular, the last transformer layer computes outputs for thousands of query positions although the caller requests logits for just one position.</p>
+<p>The goal is to preserve the full prefix KV cache, ordered beams, scores and graph replay while reducing redundant work. The metric is offline wall time from the call to <code>GRLLM.beam_search</code> through device synchronization, including output handling. It excludes tokenization, network and serving queues.</p>
+<h2>Five changes in the inference path</h2>
+<p><a href="execution.svg"><img src="execution.svg" alt="Where the five changes apply in the E2E path, including full KV writes and final-layer row selection"></a></p>
+<h3>1. Share rotary coefficients across heads</h3>
+<p>On eligible long BF16 NeoX nodes left after QKV fusion, gather one cosine and sine pair per token and broadcast it over 32 query and 4 key heads. Use <code>npu_rotary_mul</code> at 4,096 or more matching rows. Short shapes retain <code>npu_mrope</code>.</p>
+<h3>2. Recognize both Q/K layouts in the graph</h3>
+<p>The model can emit <code>view(T, 32, 128)</code> and <code>view(T, 4, 128)</code> even when T is symbolic. Match those layouts alongside the inferred-head form so the existing fused split, Q/K RMSNorm and RoPE path can run across the 48 layers. This overlaps step 1 because the rotary rewrite only runs on nodes left after fusion.</p>
+<h3>3. Route only the requested row through the final MoE</h3>
+<p>Earlier layers need all token states to construct the next layer’s keys and values. After the <strong>last</strong> attention layer, the expert computation is token-local. For a single-sequence TND graph requesting only the last real row, gather that row of hidden states and router logits before top-k and the two expert grouped matrix multiplications. Scatter the result into the residual shape. At 10,240 tokens and top-8 routing, this reduces the final MoE from <strong>81,920 routed rows to 8</strong>. The grouped matrix multiplication kernels themselves stay unchanged.</p>
+<p>Restrict this path to the supported BF16 Qwen3 MoE model on Ascend 950 with 128 experts, top-8 routing and a long batch-1 graph. The device index tracks the real prompt end when the capture bucket is padded. A caller needing more logits cannot use this specialization.</p>
+<h3>4. Limit final-layer attention to a validated query suffix</h3>
+<p>Keep <strong>all K/V rows in all layers</strong>. For the final attention call only, use the right-aligned causal query suffix when the prompt exactly fills its bucket and has no reused prefix. The lengths below preserve the tested BF16 result. A single query row can select a different reduction kernel.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
+<thead>
+<tr>
+<th>Full prompt and KV length</th>
+<th style="text-align:right">4,096</th>
+<th style="text-align:right">8,192</th>
+<th style="text-align:right">10,240</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Final-layer query rows</td>
+<td style="text-align:right">512</td>
+<td style="text-align:right">128</td>
+<td style="text-align:right">192</td>
+</tr>
+</tbody>
+</table>
+</div><p>Keep full queries for other lengths, padding or prefix reuse. Include the selected tile in the replay binding so changing eligibility cannot reuse stale query or output slices.</p>
+<h3>5. Make the combined QKV projection optional</h3>
+<p>An explicitly built 950DT kernel combines a single-use dense projection, Q/K RMSNorm and NeoX RoPE. It preserves the intermediate BF16 rounding points and copies V. It accepts contiguous ND BF16 inputs of shape <code>[T, 2048]</code>, weights <code>[5120, 2048]</code>, and T in {4,096, 8,192, 10,240}. The graph key includes the implementation and library hash. The normal QKV path remains available without the library or on unsupported shapes. Inference never builds the library.</p>
+<h2>Measured E2E results</h2>
+<p>The direct comparison of the original revision and all five steps reduced mean latency from <strong>483.541 ms to 462.183 ms</strong>, saving <strong>21.358 ms per request (4.417%)</strong>. The forward pair saved 19.938 ms and the reverse pair saved 22.778 ms. All four p99 values fell, by 27.316–33.683 ms.</p>
+<p><a href="effect.svg"><img src="effect.svg" alt="Direct original versus five-step E2E latency comparison by beam width and constraint mode"></a></p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
+<thead>
+<tr>
+<th>Search</th>
+<th style="text-align:right">Beam</th>
+<th style="text-align:right">Mean A → B (ms)</th>
+<th style="text-align:right">Saved (ms)</th>
+<th style="text-align:right">Reduction</th>
+<th style="text-align:right">p50 A → B (ms)</th>
+<th style="text-align:right">p99 A → B (ms)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Unconstrained</td>
+<td style="text-align:right">128</td>
+<td style="text-align:right">460.293 → 445.177</td>
+<td style="text-align:right">15.116</td>
+<td style="text-align:right">3.284%</td>
+<td style="text-align:right">458.373 → 445.556</td>
+<td style="text-align:right">489.074 → 458.315</td>
+</tr>
+<tr>
+<td>Constrained</td>
+<td style="text-align:right">128</td>
+<td style="text-align:right">479.223 → 453.346</td>
+<td style="text-align:right">25.876</td>
+<td style="text-align:right">5.400%</td>
+<td style="text-align:right">481.674 → 454.456</td>
+<td style="text-align:right">500.466 → 466.997</td>
+</tr>
+<tr>
+<td>Unconstrained</td>
+<td style="text-align:right">256</td>
+<td style="text-align:right">516.089 → 487.309</td>
+<td style="text-align:right">28.781</td>
+<td style="text-align:right">5.577%</td>
+<td style="text-align:right">519.101 → 488.493</td>
+<td style="text-align:right">533.519 → 499.836</td>
+</tr>
+<tr>
+<td>Constrained</td>
+<td style="text-align:right">256</td>
+<td style="text-align:right">478.557 → 462.899</td>
+<td style="text-align:right">15.659</td>
+<td style="text-align:right">3.272%</td>
+<td style="text-align:right">477.524 → 463.215</td>
+<td style="text-align:right">499.645 → 472.329</td>
+</tr>
+</tbody>
+</table>
+</div><p><strong>Scope of the result.</strong> The improvement covers the four measured long-prompt, batch-1 cache misses. The 4.721% four-step and 4.417% five-step results use independent baselines. They do not establish that one configuration consistently beats the other, or that all 64 scenarios have the same gain.</p>
+</article><div class="related"><a href="prefill-abba.html">五项改动的 ABBA 验证</a> <a href="prefill.html">Prefill 与 MoE 分析</a> <a href="https://github.com/vllm-project/vllm-gr/issues/1360" rel="noreferrer noopener">GitHub RFC #1360 ↗</a> </div></main></body></html>
