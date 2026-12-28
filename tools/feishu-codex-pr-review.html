@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="description" content="用飞书用户身份查找群聊中 @我 或 @所有人 的消息，把 vllm-gr 的检视请求交给指定的本地 Codex 对话。通过一次真实的 PR 检视，了解如何去重、断点补查，并在原消息上更新表情。">
+<title>飞书里 @我，让 Codex 自动检视 PR · 工程手记</title>
+<style>
+:root {
+  --paper:#faf9f4; --ink:#122f32; --body:#2b4041; --muted:#536867; --rule:#d8ded7;
+  --red:#bc4123; --orange:#e35831; --green:#086452; --aqua:#e5f2ed;
+  --serif:Georgia,"Noto Serif SC","Songti SC","Source Han Serif SC","STSong",SimSun,serif;
+  --sans:"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+  --mono:"Cascadia Mono","SFMono-Regular",Consolas,monospace;
+}
+* { box-sizing:border-box }
+html { scroll-padding-top:34px; -webkit-text-size-adjust:100% }
+body { margin:0; color:var(--body); background:var(--paper); font:17px/1.94 var(--sans); letter-spacing:.005em }
+::selection { background:#ffe0ad; color:#102b2d }
+h1,h2,h3,p,figure,ol,ul,pre,blockquote { margin:0 }
+h1,h2,h3,strong { color:var(--ink) }
+h1,h2 { font-family:var(--serif); font-weight:750; text-wrap:balance }
+a { color:var(--green); text-decoration:underline; text-underline-offset:.21em; text-decoration-thickness:1px; text-decoration-color:#91b6a9; overflow-wrap:anywhere }
+a:hover { color:var(--red); text-decoration-color:currentColor }
+button { background:transparent; border:none; font:inherit; color:inherit; padding:0; cursor:pointer }
+button:focus-visible,a:focus-visible,summary:focus-visible { outline:3px solid #d56632; outline-offset:5px; border-radius:3px }
+button,summary { -webkit-tap-highlight-color:transparent }
+svg { display:block; max-width:100% }
+.wrap { width:min(1140px, 88%); margin-inline:auto }
+.skip { position:fixed; top:6px; left:-200vw; color:white; background:var(--ink); padding:10px; z-index:9 }
+.skip:focus { left:6px }
+.read-progress { position:fixed; z-index:5; height:3px; inset:0 0 auto; background:var(--orange); transform:scaleX(0); transform-origin:left }
+.mast { display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid #91a19b; padding:24px 0 20px; gap:20px }
+.brand,.meta,.print,.kicker,.byline,.signature { display:flex; align-items:center }
+.brand { gap:12px; color:var(--ink); font-size:19px; font-weight:750; letter-spacing:.09em }
+.brand svg { transform:rotate(-6deg); flex:none }
+.brand span { padding-left:18px; border-left:1px solid #bdc8c1; margin-left:6px; color:var(--muted); font-size:13px; font-weight:500; letter-spacing:.12em; line-height:1.3 }
+.meta { font:14px var(--mono); gap:25px; color:var(--muted) }
+.print { font:14px var(--sans); gap:7px; color:var(--ink) }
+.print:hover { color:var(--red) }
+.js-only { display:none }
+.js .print { display:flex }
+.hero { display:grid; grid-template-columns:1.15fr 1fr; gap:1%; align-items:center; padding:50px 0 52px; border-bottom:1px solid #91a19b }
+.kicker,.micro { color:var(--red); font:600 13px/1.5 var(--mono); letter-spacing:.08em }
+.kicker { gap:12px; letter-spacing:.055em }
+.kicker::before { content:""; height:2px; width:30px; background:var(--orange) }
+h1 { font-size:clamp(36px,4.22vw,56px); line-height:1.33; letter-spacing:-.028em; margin:21px 0 22px }
+h1 span { color:var(--red); white-space:nowrap }
+.lead { font-size:clamp(16px,1.34vw,18px); line-height:1.94; text-wrap:pretty; color:#334e4e; max-width:29em }
+.art { width:100%; max-width:530px; margin-inline:auto }
+.reader { display:grid; grid-template-columns:210px minmax(0,780px); gap:clamp(48px,6.2vw,92px); padding:52px 0 60px; justify-content:start }
+aside { align-self:start; position:sticky; top:48px }
+.toc-title { color:var(--muted); font-size:13px; font-weight:600; letter-spacing:.15em; margin:0 0 17px }
+nav a { display:flex; align-items:baseline; gap:13px; text-decoration:none; font-size:15px; line-height:1.45; color:var(--muted); padding:11px 0 11px 15px; border-left:2px solid var(--rule) }
+nav a[aria-current="location"] { border-left-color:var(--orange); color:var(--red); font-weight:700 }
+nav b,.section-no { font:500 13px var(--mono); color:inherit }
+article { min-width:0; overflow-wrap:anywhere }
+section+section { margin-top:48px; padding-top:44px; border-top:1px solid var(--rule) }
+h2 { font-size:clamp(26px,2.55vw,33px); letter-spacing:-.025em; line-height:1.48; margin-bottom:18px }
+.section-no { display:none }
+h3 { font:700 19px/1.65 var(--sans); margin:29px 0 8px }
+article p+p,article p+ul { margin-top:14px }
+code,kbd { font: .91em/1.55 var(--mono); letter-spacing:0; color:#174a43 }
+p code,li code,td code { background:#e8ede6; border-radius:4px; padding:.1em .28em; box-decoration-break:clone; -webkit-box-decoration-break:clone }
+kbd { display:inline-block; border:1px solid #c1ccc4; border-bottom-width:2px; border-radius:4px; padding:0 .32em; font-size:.81em }
+ul { padding-left:1.35em }
+li { padding-left:.16em }
+li+li { margin-top:8px }
+li::marker { color:var(--red) }
+.emoji { font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif }
+.replay { margin:26px 0; border-block:1px solid #bac9bf; padding:20px 0 21px }
+.byline { justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:14px }
+.byline .micro { color:#446361; font-size:12px; letter-spacing:.04em }
+.js .tip { display:block; font-size:13px; color:var(--muted) }
+.example { padding:18px 22px; background:#edf1ec; border-radius:3px 13px 13px 13px; color:var(--ink); line-height:1.7 }
+.example .pr { color:#175f88; overflow-wrap:anywhere }
+.at { color:#165885; font-weight:700 }
+.message-state { display:flex; align-items:center; min-height:30px; gap:11px; font-size:14px; margin-top:10px; color:#496562 }
+.reaction { line-height:1.35; background:white; border:1px solid #becfc4; padding:2px 9px 3px; border-radius:16px; font-size:17px }
+.reaction[hidden] { display:none }
+.stages { display:grid; grid-template-columns:repeat(4,1fr); margin:24px 0 0; padding:0; list-style:none }
+.stages li { position:relative; padding:0; margin:0; min-width:0 }
+.stages li::before { content:""; position:absolute; top:6px; left:0; right:0; height:1px; background:#adc1b6 }
+.stages li:last-child::before { right:calc(100% - 6px) }
+.step { display:block; width:100%; color:#375453; position:relative; text-align:left; line-height:1.5; font-size:15px; padding:21px 0 0; cursor:default }
+.js .step { cursor:pointer }
+.step::before { content:""; position:absolute; width:9px; height:9px; top:0; left:1px; border-radius:50%; background:var(--paper); border:2px solid #6d8984 }
+.step time { display:block; font:600 17px/1.5 var(--mono); margin-bottom:4px }
+.step[aria-pressed=true],.js .step:hover { color:var(--red) }
+.step[aria-pressed=true]::before,.js .step:hover::before { background:var(--orange); border-color:var(--orange); box-shadow:0 0 0 4px #f7dfd1 }
+.note { border-left:3px solid var(--orange); margin-top:21px; padding:3px 0 3px 18px }
+.note strong { color:#a73c22 }
+table { width:100%; margin:20px 0 22px; border-collapse:collapse; font-size:16px; line-height:1.7; text-align:left }
+th,td { border-bottom:1px solid var(--rule); padding:13px 12px; vertical-align:top }
+th { border-top:1px solid #a0b5ab; text-align:left; font-weight:600; color:var(--muted); font-size:14px }
+th:first-child,td:first-child { padding-left:0; width:52% }
+th:last-child,td:last-child { padding-right:0 }
+.pass { color:var(--green); font-weight:700 }
+.fail { font-weight:600; color:#795040 }
+.codebox { position:relative; margin:18px 0 21px; padding:17px 20px; background:#133235; color:#f6faf6; border-radius:7px }
+pre { white-space:pre-wrap; font:15px/1.75 var(--mono); overflow-wrap:anywhere }
+pre code { color:inherit; font:inherit }
+.codebox .micro { display:block; color:#a1d7cc; margin:0 0 10px; font:13px/1.55 var(--mono); letter-spacing:.035em }
+.js .copy { position:absolute; top:12px; right:14px; color:#d3e8e2; border:1px solid #527474; display:block; border-radius:4px; padding:3px 8px; font:12px/1.45 var(--sans) }
+.js .copy:hover { background:#315759; color:white }
+.codebox i { color:#ffa57c; font-style:normal }
+.small { color:var(--muted); font-size:15px; line-height:1.84 }
+.restart { margin:24px 0 16px; background:#eef2eb; padding:21px 24px 17px; border-radius:6px }
+.restart .times { display:grid; grid-template-columns:1fr 1fr; gap:24px; font-size:14px; line-height:1.65 }
+.times span:last-child { text-align:right }
+.times b { color:var(--ink); font:600 20px/1.5 var(--mono); display:block }
+.interval { display:flex; gap:3px; margin:10px 0 11px }
+.interval span { color:white; text-align:center; font-size:14px; padding:6px 0; background:var(--green); width:72%; border-radius:0 3px 3px 0 }
+.interval span:first-child { background:#ac432c; width:28%; border-radius:3px 0 0 3px }
+.restart figcaption { font-size:14px; color:var(--muted) }
+details { margin:22px 0; border-block:1px solid var(--rule) }
+summary { cursor:pointer; padding:13px 0; color:var(--green); font-weight:600; font-size:16px }
+summary::marker { color:var(--green) }
+details[open] { padding-bottom:16px }
+details .codebox { margin:12px 0 }
+.run-list { margin:18px 0 22px }
+.run { padding:13px 0; border-bottom:1px solid var(--rule); display:grid; align-items:baseline; grid-template-columns:42% 1fr; gap:14px; line-height:1.7; font-size:15px }
+.run:first-child { border-top:1px solid var(--rule) }
+.run code { font-size:14px; font-weight:600; color:#15594c }
+.run span code { white-space:nowrap }
+.links { margin-top:30px; color:var(--muted); font-size:14px }
+.links a { display:inline-block; margin:0 18px 4px 0 }
+footer { border-top:1px solid #91a19b; display:flex; justify-content:space-between; align-items:center; gap:18px; padding:20px 0 34px; color:var(--muted); font-size:14px }
+.signature { gap:10px }
+.signature::before { content:""; width:10px; height:10px; border-radius:2px; background:var(--orange); transform:rotate(-8deg) }
+footer a { text-decoration:none; white-space:nowrap }
+@media(prefers-reduced-motion:no-preference) {
+  html { scroll-behavior:smooth }
+  .step::before, .step, nav a { transition:background-color .14s,color .14s,border-color .14s }
+}
+@media (max-width:1120px) {
+  .wrap { width:91% }
+  .reader { grid-template-columns:178px minmax(0,1fr); gap:5% }
+  .hero { padding-block:42px }
+  .lead { font-size:16px; line-height:1.85 }
+  .run { grid-template-columns:46% 1fr }
+}
+@media (max-width:930px) {
+  .reader { display:block; padding:23px 0 48px }
+  article { max-width:740px; margin:auto }
+  aside { position:static }
+  nav { display:flex; justify-content:space-between; flex-wrap:wrap; gap:7px 17px; border-bottom:1px solid var(--rule); padding-bottom:20px; margin-bottom:35px }
+  nav a { padding:0; gap:7px; font-size:14px; border:none }
+  .toc-title { display:none }
+  .hero { grid-template-columns:1.22fr 1fr; gap:0 }
+  h1 { font-size:4.48vw; margin-block:13px 16px }
+  .kicker { font-size:12px }
+  .lead { font-size:15px }
+  .section-no { display:inline; color:var(--red); margin-right:12px; vertical-align:.2em; font-size:.58em }
+}
+@media (max-width:740px) {
+  .wrap { width:min(89.5%,565px) }
+  body { font-size:16px; line-height:1.89 }
+  .mast { padding:18px 0 15px }
+  .brand { font-size:16px; gap:9px }
+  .brand svg { width:29px; height:29px }
+  .brand span { display:none }
+  .meta { gap:17px; font-size:12px }
+  .print span { display:none }
+  .hero { grid-template-columns:1fr; padding:31px 0 22px; gap:17px }
+  h1 { font-size:clamp(27px,8.18vw,46px); margin:15px 0; line-height:1.39 }
+  .lead { max-width:none; font-size:16px }
+  .art { max-width:440px }
+  .reader { padding:19px 0 35px }
+  nav { display:grid; grid-template-columns:auto auto; gap:10px 7px; justify-content:start; column-gap:10%; margin-bottom:28px; padding-bottom:18px }
+  nav a { font-size:14px }
+  section+section { margin-top:32px; padding-top:30px }
+  h2 { font-size:clamp(22px,5.65vw,28px); margin-bottom:13px }
+  h3 { margin-top:23px; font-size:18px }
+  .replay { padding-block:15px; margin:20px 0 }
+  .example { padding:14px 15px; line-height:1.6 }
+  .message-state { font-size:13px }
+  .step time { font-size:14px }
+  .step { font-size:13px }
+  .codebox { padding:15px }
+  pre,.run code { font-size:13px }
+  th,td { font-size:14px; padding:11px 7px }
+  .restart { padding:15px }
+  .restart .times,.interval span,.restart figcaption { font-size:13px }
+  .interval span:first-child { width:34% }
+  .interval span+span { width:66% }
+  .run { display:block }
+  .run>code { display:block; margin-bottom:4px; font-size:14px }
+  .small { font-size:14px }
+  footer { font-size:12px; align-items:baseline }
+}
+@media (max-width:480px) {
+  .stages { grid-template-columns:1fr; gap:0; margin-top:13px }
+  .stages li::before { width:1px; height:auto; left:7px; top:18px; bottom:-18px; right:auto }
+  .stages li:last-child::before { display:none }
+  .step { padding:0 0 0 25px; display:flex; align-items:center; font-size:14px; min-height:38px }
+  .step::before { top:calc(50% - 6px) }
+  .step time { margin:0; width:6.8em; font-size:15px }
+  .replay { padding-bottom:9px }
+  .byline { gap:5px }
+  .kicker { letter-spacing:.02em }
+}
+@media(max-width:365px) {
+  nav { column-gap:5% }
+  nav a { font-size:13px }
+  .meta { gap:9px }
+  .kicker::before { width:16px }
+  h2 { font-size:21px }
+}
+@page { size:A4; margin:14mm }
+@media print {
+  :root { --paper:#fff }
+  * { -webkit-print-color-adjust:exact; print-color-adjust:exact }
+  body { background:#fff; font-size:10.5pt; line-height:1.66 }
+  .wrap { width:100%; max-width:none }
+  .read-progress,.js-only,aside,.section-no,.skip,footer,.js .copy,.js .print,.js .tip { display:none!important }
+  .mast { padding:0 0 10px }
+  .brand { font-size:13pt }
+  .brand span { display:inline }
+  .hero { display:grid; grid-template-columns:1.2fr 1fr; padding:23px 0; gap:1% }
+  h1 { font-size:25pt; line-height:1.31; margin:12px 0 }
+  .lead { font-size:10pt; line-height:1.66 }
+  .kicker { font-size:9pt }
+  .reader,article { display:block; padding:0; max-width:none }
+  h2 { font-size:17pt; margin:0 0 9px }
+  h3 { font-size:12pt; margin:13px 0 3px }
+  section,section+section { margin:18px 0 0; padding-top:15px }
+  #story { padding:0 }
+  #rules,#resume { break-before:page; padding-top:0; margin-top:0; border:none }
+  article p+p,article p+ul { margin-top:7px }
+  .replay,.codebox,.restart,details,table,.run-list,.note { margin:12px 0 }
+  .replay { padding-block:10px 14px }
+  .byline { margin-bottom:8px }
+  .example { padding:11px 15px }
+  .stages { display:grid; grid-template-columns:repeat(4,1fr); margin-top:15px }
+  .step { font-size:10pt; padding-top:16px }
+  .step time { font-size:11pt; display:block }
+  .codebox { padding:10px 14px }
+  .codebox .micro { margin-bottom:6px; font-size:8.5pt }
+  pre { font-size:9pt; line-height:1.45 }
+  table,.small,.restart figcaption,.run,.run code,summary,.links { font-size:9.5pt; line-height:1.6 }
+  td,th { padding:7px 8px; font-size:9.8pt }
+  .run { display:grid; grid-template-columns:42% 1fr; gap:10px; padding:7px 0 }
+  .restart { padding:10px 15px }
+  .times b { font-size:12pt }
+  .interval { margin-block:6px }
+  .interval span { font-size:9pt; padding:3px }
+  summary { padding:6px 0; list-style:none }
+  details[open] { padding-bottom:8px }
+  .links { margin:10px 0 0 }
+  #resume,#run { font-size:10pt; line-height:1.55 }
+  #run { padding-top:11px; margin-top:14px }
+  #run .small,.run,.run code,.restart figcaption,.links { font-size:9.3pt; line-height:1.5 }
+  #run .codebox,.restart,details,.run-list { margin:9px 0 }
+  #run .codebox { padding:9px 13px }
+  #run .codebox .micro { display:none }
+  #run .run { padding-block:5px }
+  #run .run>code { margin:0 }
+  #run .links { margin:8px 0 0 }
+  #run details[open] { padding-bottom:6px }
+  .restart .times b { display:inline; padding-right:7px }
+  .restart .times { font-size:9pt; align-items:baseline }
+  .restart { padding:7px 13px }
+  a { color:inherit; text-decoration:none }
+  p,li { widows:2; orphans:2 }
+  figure,tr,.codebox,.run { break-inside:avoid }
+  h2,h3 { break-after:avoid }
+}
+</style>
+</head>
+<body id="top">
+<a class="skip" href="#story">跳至正文</a>
+<div class="read-progress" aria-hidden="true"></div>
+<div class="wrap">
+<header class="mast">
+  <div class="brand">
+    <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+      <rect x="1" y="1" width="34" height="34" rx="8" fill="#d34b29"/>
+      <g stroke="#fffaf0" stroke-width="2.25" stroke-linecap="round" fill="none">
+        <path d="M11 13v10m0-3c0-5 12-2 12-8V9m-4 3.5L23 8l4 4.5"/>
+        <circle cx="11" cy="10.5" r="2.4"/><circle cx="11" cy="25.5" r="2.4"/>
+      </g>
+    </svg>
+    工程手记<span>工作流自动化</span>
+  </div>
+  <div class="meta">
+    <time datetime="2026-12-27">2026.12.27</time>
+    <button class="print js-only" type="button" aria-label="打印或存为 PDF" title="打印或存为 PDF">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M6 8V3h12v5M6 18H3V8h18v10h-3M6 14h12v7H6zM16 11h2"/></svg>
+      <span>打印文章</span>
+    </button>
+  </div>
+</header>
+<main>
+<div class="hero">
+  <div>
+    <div class="kicker">vllm-project/vllm-gr</div>
+    <h1>飞书里 <span>@我</span>，<br>让 Codex 自动检视 PR</h1>
+    <p class="lead">同事在群里发一句「@我 vllm-gr#1358」，就能发起检视。@所有人 也可以。本地脚本把请求送进指定的 Codex 对话，等 GitHub 上有了结果，再把原消息上的 👌 换成 ✅。群里不用加机器人，也不会多出一条回复。</p>
+  </div>
+  <svg class="art" viewBox="0 0 520 384" role="img" aria-labelledby="art-name art-desc" xmlns="http://www.w3.org/2000/svg">
+    <title id="art-name">从飞书的一次提及到 GitHub 的检视结果</title>
+    <desc id="art-desc">群聊里发来 vllm-gr 第 1358 号 PR。脚本把一行请求投递到 PR Review/Repair 对话，核对 GitHub 上的三条行内评论后，回到原消息更新表情。</desc>
+    <defs>
+      <pattern id="dots" width="15" height="15" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#a2b0a8"/></pattern>
+      <radialGradient id="fade"><stop offset=".49" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+      <mask id="fade-mask"><rect width="520" height="384" fill="url(#fade)"/></mask>
+      <marker id="arrow" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M1 1l9 5-9 5" fill="none" stroke="#cb512e" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </marker>
+    </defs>
+    <rect width="520" height="384" fill="url(#dots)" mask="url(#fade-mask)" opacity=".83"/>
+    <g fill="none" stroke="#cb512e" stroke-linecap="round" stroke-linejoin="round">
+      <g stroke-width="2.7" stroke-dasharray="5 7" marker-end="url(#arrow)">
+        <path d="M349 54C416 34 460 68 437 122"/>
+        <path d="M456 264Q461 326 398 324"/>
+        <path d="M46 278C-5 213 7 154 49 126"/>
+      </g>
+      <path d="M476 75l15-8m-12 22 20 1m-28-26 6-15M26 319l-15 7m21 2-8 15m-3-37-15-1" stroke-width="3"/>
+    </g>
+    <g transform="translate(35 34) rotate(-4 147 46)" stroke="#173b3b" stroke-width="2.2" stroke-linejoin="round">
+      <path d="M19 5H294q14 0 14 14v62q0 14-14 14H83l-26 19 2-19H19Q5 95 5 81V19Q5 5 19 5Z" fill="#b7c8c0" stroke="none"/>
+      <path d="M14 0H289q14 0 14 14v62q0 14-14 14H78l-26 19 2-19H14Q0 90 0 76V14Q0 0 14 0Z" fill="#fffefa"/>
+      <circle cx="45" cy="44" r="28" fill="#e6f3fd" stroke="none"/>
+      <g stroke="#165276" stroke-width="1.8" stroke-linejoin="round"><path d="M24 42 65 27 54 61 41 50 36 57 35 47Z" fill="#71b9ed"/><path d="M35 47 65 27 41 50 36 57Z" fill="#f3fbff"/></g>
+      <g stroke="none" font-family="Segoe UI, Microsoft YaHei, sans-serif">
+        <text x="86" y="51" font-size="20" font-weight="700" fill="#145d8a">@我<tspan fill="#173b3b" dx="10" font-family="Consolas,monospace">vllm-gr#1358</tspan></text>
+      </g>
+    </g>
+    <g transform="translate(119 140) rotate(2.5 183 55)" stroke="#153335" stroke-width="2.2">
+      <rect x="6" y="7" width="370" height="113" rx="12" fill="#9bad9f" stroke="none" opacity=".75"/>
+      <rect width="370" height="113" rx="12" fill="#173b3c"/>
+      <path d="M0 35h370" stroke="#547271" stroke-width="1.4"/>
+      <g stroke="none">
+        <circle cx="21" cy="17" r="4.5" fill="#f67851"/><circle cx="37" cy="17" r="4.5" fill="#ffd992"/><circle cx="53" cy="17" r="4.5" fill="#83caae"/>
+        <text x="82" y="23" font-size="16" fill="#eef7f3" font-family="Segoe UI,sans-serif">Codex  ·  PR Review/Repair</text>
+        <g font-family="Consolas,monospace">
+          <text x="18" y="67" fill="#ffa47e" font-size="21" font-weight="700">&gt; <tspan fill="white">review pr:</tspan></text>
+          <text x="18" y="94" font-size="15.5" fill="#a8e4ce" textLength="334" lengthAdjust="spacingAndGlyphs">https://github.com/vllm-project/vllm-gr/pull/1358</text>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(52 284) rotate(-3 164 39)" stroke="#173b3b" stroke-width="2.2">
+      <rect x="5" y="6" width="327" height="77" rx="12" fill="#b7c8c0" stroke="none"/>
+      <rect width="327" height="77" rx="12" fill="#e1f2e8"/>
+      <g transform="translate(26 20)" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 9v18M30 27V12q0-7-8-7h-5m5-5-5 5 5 5"/><circle cx="4" cy="4" r="4.5"/><circle cx="4" cy="32" r="4.5"/><circle cx="30" cy="32" r="4.5"/>
+      </g>
+      <g stroke="none" fill="#123f39" font-family="Segoe UI,Microsoft YaHei,sans-serif">
+        <text x="82" y="33" font-size="21" font-weight="700">GitHub  ·  #1358</text>
+        <text x="82" y="59" font-size="17">3 条行内评论</text>
+      </g>
+      <circle cx="283" cy="39" r="24" fill="#0c7256" stroke="none"/>
+      <path d="m271 39 8 8 16-18" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </g>
+    <path d="M70 178q1 19 18 20-17 2-18 21-2-19-19-21 17-1 19-20Z" fill="#ffcf72" stroke="#173b3b" stroke-width="2" stroke-linejoin="round"/>
+  </svg>
+</div>
+<div class="reader">
+  <aside>
+    <div class="toc-title">本文目录</div>
+    <nav aria-label="本文目录">
+      <a href="#story" aria-current="location"><b>01</b>一次真实检视</a>
+      <a href="#rules"><b>02</b>消息识别规则</a>
+      <a href="#dispatch"><b>03</b>投递与回写</a>
+      <a href="#resume"><b>04</b>重启与去重</a>
+      <a href="#run"><b>05</b>本机使用指南</a>
+    </nav>
+  </aside>
+  <article>
+    <section id="story">
+      <h2><span class="section-no">01</span>自己 @自己，能触发检视吗？</h2>
+      <p>可以。测试时，我在飞书群里从提及列表选中自己，贴上 <a href="https://github.com/vllm-project/vllm-gr/pull/1358">vllm-gr 的 PR #1358</a>，再写上 <code>review pr</code>。飞书把这条消息记作一次对我的直接提及，发送人和被提及人恰好是同一个人。</p>
+      <figure class="replay" aria-labelledby="replay-title">
+        <figcaption id="replay-title" class="byline">
+          <span class="micro">#1358 · 实测记录 · 北京时间</span>
+          <span class="tip js-only">点选时间，查看当时的原消息</span>
+        </figcaption>
+        <div class="example">
+          <span class="pr">https://github.com/vllm-project/vllm-gr/pull/1358</span> <span class="at">@我</span> review pr
+          <div class="message-state" aria-live="polite" aria-atomic="true">
+            <span class="reaction emoji">✅</span>
+            <span id="explain">结果已核对，脚本已撤回 👌。</span>
+          </div>
+        </div>
+        <ol class="stages">
+          <li><button type="button" class="step" aria-pressed="false" data-emoji="" data-caption="消息刚发出，还没有自动表情。"><time datetime="2026-12-27T18:50+08:00">18:50</time>群里发出请求</button></li>
+          <li><button type="button" class="step" aria-pressed="false" data-emoji="👌" data-caption="请求已入队，正在等待检视。"><time datetime="2026-12-27T18:52+08:00">18:52</time>送进指定对话</button></li>
+          <li><button type="button" class="step" aria-pressed="false" data-emoji="👌" data-caption="GitHub 已有 3 条行内评论，飞书还在等待下一轮核对。"><time datetime="2026-12-27T19:01:55+08:00">19:01:55</time>发布 3 条评论</button></li>
+          <li><button type="button" class="step" aria-pressed="true" data-emoji="✅" data-caption="结果已核对，脚本已撤回 👌。"><time datetime="2026-12-27T19:06:30+08:00">19:06:30</time>原消息换成 ✅</button></li>
+        </ol>
+      </figure>
+      <p>这条消息发出时，脚本还会过滤自己发的消息。去掉这层过滤后，我补查了这条记录，让它走完常规检视流程。从 GitHub 发布<a href="https://github.com/vllm-project/vllm-gr/pull/1358#pullrequestreview-6520856022">三条行内评论</a>到飞书换好表情，这次隔了 4 分 35 秒。</p>
+      <p>为什么会有这段间隔？脚本每分钟查一次飞书新消息，另外定时去 GitHub 核对结果。即使评论已经发出，原消息也可能还要等几分钟才会变成 ✅。</p>
+      <p class="note"><strong>✅ 表示这次检视已完成。</strong> 有修改建议也会显示 ✅。判断 PR 是否获批或能否合并，仍要看 GitHub 上的实际结果。</p>
+    </section>
+
+    <section id="rules">
+      <h2><span class="section-no">02</span>哪些消息会触发检视？</h2>
+      <p>群友可以直接 <span class="at">@我</span>，也可以 <span class="at">@所有人</span>。脚本每 60 秒以登录用户的身份调用飞书 CLI，给 <code>--at-chatter-ids</code> 传入本人的 <code>open_id</code>，一次查回两种提及。全员消息的个人提及列表可能为空，所以还要识别飞书提供的全员标记。</p>
+      <p>从飞书列表选中本人或所有人，再贴上 <strong>vllm-gr#1358 或完整 PR 链接</strong>，就能触发检视。自己 @自己 也适用，无需再写“请检视”。如果消息还附带其他说明，就需要写明检视请求。两种提及同时出现时，脚本只处理一次。</p>
+      <table aria-label="群消息示例及匹配结果">
+        <thead><tr><th scope="col">群消息示例</th><th scope="col">脚本如何处理</th></tr></thead>
+        <tbody>
+          <tr><td><span class="at">@我</span> vllm-gr#1358</td><td><span class="pass">匹配</span>，无需检视关键词</td></tr>
+          <tr><td><span class="at">@所有人</span> vllm-gr#1358</td><td><span class="pass">匹配</span>，无需再写“请检视”</td></tr>
+          <tr><td><span class="at">@我</span> 已修改，帮忙再看看 vllm-gr#1358</td><td><span class="pass">匹配</span>，有新提交才会再次投递</td></tr>
+          <tr><td><span class="at">@我</span> vllm-gr#1358 暂时不用 review</td><td><span class="fail">跳过</span>，暂缓或取消的说法优先</td></tr>
+          <tr><td><span class="at">@我</span> 麻烦看下 #1358</td><td><span class="fail">跳过</span>，单独的编号没有指定仓库</td></tr>
+          <tr><td><span class="at">@所有人</span> vllm-gr#1358 仅供参考</td><td><span class="fail">跳过</span>，附有说明且未请求检视</td></tr>
+        </tbody>
+      </table>
+      <p>飞书把 GitHub 链接展开成预览时，脚本按链接识别 PR，忽略自动生成的标题。手打一个带 @ 的名字不会触发检视。脚本只看当前文本或富文本消息，不从上一条消息、截图或引用链里找 PR。<code>vllm-project/vllm-gr</code> 中仍开放的非草稿 PR 都可以检视，<strong>包括我自己创建的 PR</strong>。</p>
+    </section>
+
+    <section id="dispatch">
+      <h2><span class="section-no">03</span>给 Codex 的指令只有一行</h2>
+      <p>脚本提取 PR 编号，按固定仓库地址重新拼出链接，再用桌面端的 <code>codex queue</code> 把下面这行文字送进已有的 <strong>PR Review/Repair</strong> 对话。这样，群友附带的其他文字不会变成给 Codex 的指令。</p>
+      <div class="codebox">
+        <span class="micro">PR Review/Repair</span>
+        <pre><code><i>review pr:</i> https://github.com/vllm-project/vllm-gr/pull/1358</code></pre>
+      </div>
+      <p>桌面对话依据个人 <code>AGENTS.md</code>，用 <code>candanzg</code> 账号发布英文评论。每条建议单独写在对应代码行，遇到多个提交时提醒作者合并成一个。没有建议时，只发一条 <code>/approve</code> 评论。</p>
+      <h3>什么时候可以换成 ✅？</h3>
+      <p>确认入队后，脚本先在原消息上加 👌。随后，它只查 <code>candanzg</code> 在投递后发布的结果。GitHub 检视记录中的提交 ID 必须与投递时记录的 SHA 一致。普通评论没有提交 ID，因此脚本会核对评论全文是否只有 <code>/approve</code>，并确认 PR 的最新提交仍是原来的版本。</p>
+      <p>同一条消息里有多个 PR 时，全部核对成功才会加 ✅。脚本随后按保存的表情 ID 撤回自己加的 👌，保留手动添加的表情。只要有一个 PR 被跳过或投递状态不明，整条消息就不会被标为完成。</p>
+      <p class="note small"><strong>发布责任仍由本人承担。</strong> 这套脚本没有自动完成仓库要求的工具披露与人工核实。提交者需按<a href="https://github.com/vllm-project/vllm-gr/blob/main/docs/contributing/README.md#ai-usage-policy">项目贡献指南</a>说明使用的工具及其工作，核实技术结论和引用，交代已做与未做的验证。</p>
+    </section>
+
+    <section id="resume">
+      <h2><span class="section-no">04</span>关机几个小时，重启从哪里查？</h2>
+      <p>首次持续监听从两小时前查起。脚本把请求和查询进度一起写进本地 SQLite 数据库，查询失败就保留上次进度。只要飞书账号、目标对话和群范围相同，重启就会接着查。</p>
+      <figure class="restart" aria-label="重启补查示例。上次成功查到 10 点，12 点 30 分重启时，从 9 点 55 分开始补查。">
+        <div class="times"><span><b>09:55</b>本轮查询起点</span><span><b>12:30</b>重新启动</span></div>
+        <div class="interval"><span>重查 5 分钟</span><span>补查 10:00 至 12:30 的消息</span></div>
+        <figcaption>假设上次成功查到 10:00，重启时会再往前查 5 分钟，给飞书建立搜索索引留出时间。图中时长未按比例绘制。</figcaption>
+      </figure>
+      <p>脚本先按消息 ID 和 PR 编号去重，再按 <strong>PR 编号与提交 SHA</strong> 去重。即使两个人催同一个版本，本机也只投递一次。作者推送新提交后，还需重新 @我 或 @所有人 请求检视。</p>
+    </section>
+
+    <section id="run">
+      <h2><span class="section-no">05</span>在 Windows 上启动</h2>
+      <p>打开 Codex 桌面端，确认 <strong>PR Review/Repair</strong> 对话可用，再双击桌面的<strong>「飞书 PR 自动检视」</strong>。窗口每分钟显示提及条数、匹配条数和新增请求数。回查时已记录的请求不计入新增。按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 停止。</p>
+      <details>
+        <summary>在新电脑上准备运行环境</summary>
+        <p class="small">准备 Python 3.10 或更高版本、Node.js 和支持 <code>queue</code> 的 Codex 桌面端。将项目脚本放在同一目录，在 PowerShell 中进入该目录。已有飞书 CLI 和应用配置时，可跳过安装和初始化。</p>
+        <div class="codebox">
+          <span class="micro">PowerShell · 飞书 CLI</span>
+          <button type="button" class="copy js-only" aria-label="复制飞书 CLI 安装和授权命令">复制</button>
+          <pre><code>npx @larksuite/cli@latest install
+lark-cli config init
+lark-cli auth login --scope "search:message im:message.group_msg:get_as_user im:chat:read im:message.reactions:read im:message.reactions:write_only"</code></pre>
+        </div>
+        <p class="small">飞书应用需启用机器人能力并开通上述权限。用本人账号授权，将 <code>desktop.py</code> 中的 <code>THREAD</code> 设为本机目标对话的 UUID，核对个人规则及 GitHub 评论权限。可为 <code>start-watch.cmd</code> 创建桌面快捷方式。</p>
+      </details>
+      <h3>先预览，再决定是否发布</h3>
+      <p>在 <code>feishu-pr-review</code> 目录打开 PowerShell。以下命令只预览近两小时的提及和匹配编号。</p>
+      <div class="codebox">
+        <span class="micro">PowerShell · 只读预览</span>
+        <button type="button" class="copy js-only" aria-label="复制预览命令">复制</button>
+        <pre><code>python watch.py scan --hours 2</code></pre>
+      </div>
+      <p><strong>下表前三种模式会实际投递检视任务，可能发布 GitHub 评论并更新飞书表情。</strong></p>
+      <div class="run-list">
+        <div class="run"><code>python watch.py trial</code><span>只处理就绪后的第一条匹配消息，同步表情后退出。</span></div>
+        <div class="run"><code>python watch.py once --hours 2</code><span>查询近两小时的请求，等待这一批检视与表情同步完成后退出。</span></div>
+        <div class="run"><code>python watch.py watch --all-groups</code><span>与桌面快捷方式相同，持续监听所有可搜索群。若只监听指定群，将 <code>--all-groups</code> 换成 <code>--chat-id oc_xxx</code>，填入实际群 ID。</span></div>
+        <div class="run"><code>python watch.py status</code><span>查看待办数量与最近 20 条投递记录。</span></div>
+      </div>
+      <p class="small"><strong>如果 👌 长时间没变化，</strong>先用 <code>status</code> 查记录，再打开指定对话核对是否已唤醒、是否正等待权限确认。GitHub 已有对应检视时，可以等下一轮表情同步。若投递状态不明，脚本会留待人工确认，避免重复发评论。</p>
+      <div class="links" aria-label="延伸阅读">
+        <a href="https://github.com/larksuite/cli#installation--quick-start">飞书 CLI 安装指南 ↗</a>
+        <a href="https://github.com/larksuite/cli/blob/main/skills/lark-im/references/lark-im-messages-search.md">群消息搜索 ↗</a>
+        <a href="https://open.feishu.cn/document/server-docs/im-v1/message-reaction/create">飞书表情回复接口 ↗</a>
+      </div>
+    </section>
+  </article>
+</div>
+</main>
+<footer>
+  <span class="signature">工程手记 · 飞书与 Codex 的 PR 检视流程</span>
+  <a href="#top">返回顶部 ↑</a>
+</footer>
+</div>
+<script>
+(() => {
+  'use strict';
+  document.documentElement.classList.add('js');
+  const select = s => document.querySelector(s);
+  const list = s => Array.from(document.querySelectorAll(s));
+  const steps = list('.step');
+  const reaction = select('.reaction');
+  function showStage(current) {
+    steps.forEach(step => step.setAttribute('aria-pressed', String(step === current)));
+    reaction.hidden = !current.dataset.emoji;
+    reaction.textContent = current.dataset.emoji;
+    select('#explain').textContent = current.dataset.caption;
+  }
+  steps.forEach(step => step.addEventListener('click', () => showStage(step)));
+  const progress = select('.read-progress');
+  const nav = list('nav a');
+  const sections = nav.map(a => select(a.hash));
+  let scheduled = false;
+  function update() {
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    const fraction = max > 0 ? Math.max(0,Math.min(1, window.scrollY / max)) : 0;
+    progress.style.transform = 'scaleX(' + fraction + ')';
+    let active = 0;
+    sections.forEach((section,i) => {
+      if (section.getBoundingClientRect().top <= Math.min(180,innerHeight * 0.3)) active = i;
+    });
+    if (fraction >= .995) active = sections.length - 1;
+    nav.forEach((a,i) => {
+      if (i === active) a.setAttribute('aria-current','location');
+      else a.removeAttribute('aria-current');
+    });
+    scheduled = false;
+  }
+  const refresh = () => {
+    if (!scheduled) { scheduled = true; requestAnimationFrame(update); }
+  };
+  window.addEventListener('scroll', refresh, {passive:true});
+  window.addEventListener('resize', refresh);
+  window.addEventListener('load', refresh);
+  select('details').addEventListener('toggle',refresh);
+  update();
+  list('.copy').forEach(button => {
+    button.addEventListener('click', async () => {
+      const code = button.nextElementSibling.querySelector('code');
+      try {
+        await navigator.clipboard.writeText(code.textContent);
+        button.textContent = '已复制';
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        button.textContent = '已选中，请复制';
+      }
+      clearTimeout(button.timer);
+      button.timer = setTimeout(() => { button.textContent = '复制'; }, 2200);
+    });
+  });
+  const details = select('details');
+  let original;
+  window.addEventListener('beforeprint', () => {
+    original = {open:details.open, current:select('.step[aria-pressed="true"]')};
+    details.open = true;
+    showStage(steps[steps.length-1]);
+  });
+  window.addEventListener('afterprint', () => {
+    if (original) { details.open = original.open; showStage(original.current); original = null; }
+    refresh();
+  });
+  select('.print').addEventListener('click', () => window.print());
+})();
+</script>
+</body>
+</html>
