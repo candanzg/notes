@@ -1,18 +1,118 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>从算子耗时到七项优化实验 · Qwen3-30B-A3B</title><link rel="stylesheet" href="notes.css"><style>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>分布式 KVC 与七项算子及运行时优化实验 · Qwen3-30B-A3B</title><link rel="stylesheet" href="notes.css"><style>
  .qgr-return{display:flex;align-items:center;justify-content:space-between;gap:12px;width:auto;margin:0;padding:10px max(16px,calc((100% - 1120px)/2));background:#0b293e;color:#b1c8d6;font:500 13px/1.6 system-ui,'Microsoft Yahei',sans-serif;letter-spacing:0;border-bottom:1px solid #274657}
  .qgr-return a,.qgr-return a:visited{color:#fff;font-size:13px;font-weight:600;letter-spacing:0;text-decoration:none;padding:0;border:none;background:none;line-height:1.6}
  .qgr-return a:hover,.qgr-return a:focus-visible{color:#8ce8d5;text-decoration:underline}
  @media(max-width:480px){.qgr-return span{display:none}}
  @media print{.qgr-return{display:none}}
  </style></head><body class="note" data-qgr="proposals"><div class="qgr-return"><a href="index.html">←  Qwen3-30B-A3B 专题</a><span>vLLM-GR   /   Ascend 950DT</span></div><main>
- <div class="eyebrow">ASCEND 950DT   /   2026.12.28   /   待验证方案</div><h1>从算子耗时到七项优化实验</h1><article><p><strong>范围</strong>　单卡和四卡各采集三次连续请求，均为有约束搜索，前缀缓存未命中。权重 Qwen3-30B-A3B，BF16 整图，输入 10,240，Batch 1，三步均为 Beam 128。单卡走原生图，四卡把同一条请求拆成每卡 2,560 个输入位置和 32 个 Beam。七项方案均待验证。</p>
+ <div class="eyebrow">ASCEND 950DT   /   2026.12.28   /   待验证方案</div><h1>分布式 KVC 与七项算子及运行时优化实验</h1><article><p><strong>范围</strong>　算子分析来自有约束、缓存未命中的单卡与四卡各三次连续采样。分布式 KVC 另用八组各 100 次的本地缓存对照确定预算。权重 Qwen3-30B-A3B，BF16 整图，输入 10,240，Batch 1，三步均为 Beam 128。单卡走原生图，四卡把同一条请求拆成每卡 2,560 个输入位置和 32 个 Beam。分布式 KVC 和七项算子与运行时实验均待验证。</p>
 <p><strong>读数约定</strong>　层号 0–47，rank 指进程。表中 ms 默认表示三条采样的每请求均值。单卡统计主计算流，四卡同时核对四个 rank 和每层同步边界。任何一张卡上的算子总时长仅表示该卡的工作量。不能跨卡相加，也不能将通信重叠区、AIC、AIV 或嵌套的 CPU 时间叠加成端到端耗时。文中的预算均为实验筛选条件，未证明能省下相应时间。</p>
-<p><strong>执行顺序</strong>　四卡先测 rank 0 的 FIA 修正，再测 O 投影修正。单卡先评估 W13 与 SwiGLU。Decode 先采真实组长，确认收益空间后再开发内核。下文优先级按各阶段内部排序。单卡与四卡的同一物理设备在这两次采样中的 AI Core 频率不同，跨场景时长还受到时钟影响。正式验证时记录每段频率和温度，不按卡数直接外推加速比。</p>
+<p><strong>首要优化方向</strong>　<a href="#distributed-kvc">分布式 KVC</a> 优先把重复历史路由到已有前缀的实例，再验证跨实例回填。四卡有约束本地命中一次平均节省 91.65 ms，降幅 59.54%。分布式增益待测，远端命中与全局未命中独立验收。</p>
+<p><strong>算子实验顺序</strong>　四卡先测 rank 0 的 FIA 修正，再测 O 投影修正。单卡先评估 W13 与 SwiGLU。Decode 先采真实组长，确认收益空间后再开发内核。下文优先级按各阶段内部排序。单卡与四卡的同一物理设备在这两次采样中的 AI Core 频率不同，跨场景时长还受到时钟影响。正式验证时记录每段频率和温度，不按卡数直接外推加速比。</p>
 <p><strong>版本</strong>　GR 源码以 <code>vllm_gr/platforms/npu/</code> 为根目录，提交 <code>dc99b2566aaa2acc327f09ccf4dac207b9b18a0b</code>。CP 文件和行号对应采集时的四卡实验版本。</p>
 <p><strong>Prefill 算子融合</strong>　MoE 的 W13 为每个 token 与专家的组合输出 gate、up 两个 768 维向量。计划在片上直接完成 SwiGLU，计算 SiLU(gate) × up，只把一个 768 维向量交给 W2。要保留 BF16 舍入点，检查从 W13 到输出重排的全程耗时。已测的单卡 QKV、Q/K 归一化与 RoPE 融合属于注意力路径。</p>
 <p><strong>Decode 优化</strong>　首个 token 由 Prefill 选出，接下来两次解码生成第 2、3 个 token。四卡已按每卡 32 条父 Beam 分工，每轮仍按全局得分选出 128 条。两次解码约 35 ms，Rank 0 的专家矩阵乘合计 13.22 ms，XAttention 合计 10.87 ms。下一步按真实专家行数挑选 GMM 分块、跳过空组，并让 2 或 4 条 Beam 复用一次读入片上的前缀 KV 分块。保留各自的注意力归一化、后缀 KV 和父编号。两次解码合计 25 ms 是待验证预算。</p>
-<div class="toc" id="topics"><a href="#A">P0 · 四卡 Attention</a><a href="#B">P0 · W13 与 SwiGLU</a><a href="#F">P1 · 单卡末层</a><a href="#C">P0 · Decode GMM</a><a href="#E">P1 · XAttention</a><a href="#D">P1 · O 投影</a><a href="#G">P2 · 首次执行</a><a href="#verify">验收与回退</a></div><h2>从单卡到四卡，先确定能缩短哪段时间</h2>
+<div class="toc" id="topics"><a href="#distributed-kvc">P0 · 分布式 KVC</a><a href="#A">P0 · 四卡 Attention</a><a href="#B">P0 · W13 与 SwiGLU</a><a href="#F">P1 · 单卡末层</a><a href="#C">P0 · Decode GMM</a><a href="#E">P1 · XAttention</a><a href="#D">P1 · O 投影</a><a href="#G">P2 · 首次执行</a><a href="#verify">验收与回退</a></div><h2 id="distributed-kvc">P0　分布式 KVC 让相同的用户历史跨实例复用</h2>
+<p><strong>先让请求找到缓存，再考虑搬运缓存。</strong> 推荐请求往往由用户历史和本次上下文组成。若前 10,112 个 token 完全一致，后面 128 个 token 即使有变化，也可以尝试只重算最后一页。当前基准将同一输入连续提交两次，证明了本地复用的价值。真实用户历史的重复率、跨实例命中率和末页变化后的输出仍需验证。</p>
+<h3>命中一次可以节省多少时间</h3>
+<p>固定卡数与搜索方式，只改变前缀缓存状态。每格预热 10 次、计时 100 次，关闭 profiling。差值和比例使用未取整的均值计算。</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
+<thead>
+<tr>
+<th>搜索</th>
+<th style="text-align:right">卡数</th>
+<th style="text-align:right">未命中均值</th>
+<th style="text-align:right">本地命中均值</th>
+<th style="text-align:right">节省时间</th>
+<th style="text-align:right">降幅</th>
+<th style="text-align:right">加速比</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>有约束</td>
+<td style="text-align:right">4</td>
+<td style="text-align:right">153.92 ms</td>
+<td style="text-align:right">62.27 ms</td>
+<td style="text-align:right">91.65 ms</td>
+<td style="text-align:right">59.54%</td>
+<td style="text-align:right">2.47×</td>
+</tr>
+<tr>
+<td>无约束</td>
+<td style="text-align:right">4</td>
+<td style="text-align:right">153.64 ms</td>
+<td style="text-align:right">62.15 ms</td>
+<td style="text-align:right">91.49 ms</td>
+<td style="text-align:right">59.55%</td>
+<td style="text-align:right">2.47×</td>
+</tr>
+<tr>
+<td>有约束</td>
+<td style="text-align:right">1</td>
+<td style="text-align:right">432.38 ms</td>
+<td style="text-align:right">80.36 ms</td>
+<td style="text-align:right">352.01 ms</td>
+<td style="text-align:right">81.41%</td>
+<td style="text-align:right">5.38×</td>
+</tr>
+<tr>
+<td>无约束</td>
+<td style="text-align:right">1</td>
+<td style="text-align:right">430.74 ms</td>
+<td style="text-align:right">80.05 ms</td>
+<td style="text-align:right">350.70 ms</td>
+<td style="text-align:right">81.42%</td>
+<td style="text-align:right">5.38×</td>
+</tr>
+</tbody>
+</table>
+</div><p><strong>优先级依据。</strong> 有约束四卡的本地命中 P99 为 63.86 ms，未命中 P99 为 157.84 ms。相同卡数下，复用前缀降低了 59.54% 的平均时延。此前的 64.40% 比较的是未命中时从单卡扩到四卡。两项降幅不能相加。</p>
+<h3>两步接入分布式 KV Cache</h3>
+<ol>
+<li><strong>先做缓存感知路由。</strong> 为每个服务实例组登记可复用的用户历史版本、完整页数和队列长度。优先把请求发到持有匹配前缀且排队代价较小的实例。分别记录路由命中率和排队时延，避免把热门用户集中到过载实例。</li>
+<li><strong>再做跨实例回填。</strong> 本地缺页时，从共享目录找到已提交的完整版本。比较四卡独立拉取与每组拉取一份、再在组内分发两种方式。先将缺页写入暂存区，核对每卡的逻辑页序、48 层 K/V、版本与校验值。所有 Rank 就绪后一起切换页表，按原图重算末页并完成两次 Decode。</li>
+</ol>
+<div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
+<thead>
+<tr>
+<th>请求结果</th>
+<th>选择条件</th>
+<th>四卡的动作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>本地命中</td>
+<td>同组已持有且锁定对应版本的 79 页</td>
+<td>每卡处理相同的 128 个新位置</td>
+</tr>
+<tr>
+<td>远端命中</td>
+<td>本地缺页，远端能补齐完整版本，预计取回比重算快</td>
+<td>只取缺页，四卡共同确认后执行同一命中图</td>
+</tr>
+<tr>
+<td>全局未命中或回填失败</td>
+<td>无有效版本、超时、校验失败或任一卡未就绪</td>
+<td>整组放弃暂存页，每卡重算 2,560 个位置，成功后异步发布</td>
+</tr>
+</tbody>
+</table>
+</div><p>首版只启用已捕获的 79 页命中形状。部分前缀可以补齐到 79 页时才走命中图。其他长度沿用完整 Prefill，后续按实际分布增加图形状。只共享稳定的输入前缀，生成期的 Beam 后缀和父编号留在各自请求内。</p>
+<p><strong>避免复用错误历史。</strong> 缓存键同时绑定租户、缓存隔离盐、用户与历史版本、实际 token 前缀摘要及长度、模型与权重版本、位置编码、KV 数据类型与布局。先写数据，再原子发布不可变的页清单。读取期间固定版本，更新或撤销历史立即停止新读，过期或超出容量后在引用归零时回收。记录命中量和耗时，不记录用户原文。</p>
+<p><strong>代码边界。</strong> 当前实验中的四卡计算由独立进程协作完成。检查到的 <a href="https://github.com/vllm-project/vllm-gr/blob/708a4f26bbe5e8dba64f3655d656603bd99531ec/vllm_gr/config/execution.py#L46-L69" rel="noreferrer noopener">GR 调度校验</a> 会拒绝 <code>kv_transfer_config</code>，<a href="https://github.com/vllm-project/vllm-gr/blob/708a4f26bbe5e8dba64f3655d656603bd99531ec/vllm_gr/platforms/npu/user_kv.py#L32-L38" rel="noreferrer noopener">Ascend User KV</a> 要求单 Rank。可借鉴 <a href="https://github.com/vllm-project/vllm-gr/blob/708a4f26bbe5e8dba64f3655d656603bd99531ec/vllm_gr/v1/core/user_kv_cache.py#L72-L105" rel="noreferrer noopener">User KV 的历史版本校验</a>和 <a href="https://docs.vllm.ai/en/latest/api/vllm/distributed/kv_transfer/kv_connector/v1/base/" rel="noreferrer noopener">vLLM KV Connector 的调度与加载接口</a>，在整图回放前增加实例组协调、页表提交和失败回退。需要独立开发并验证。</p>
+<h3>传输预算和验收</h3>
+<p>按 48 层、4 个 KV 头、每头 128 维、K/V 各一份、BF16 每元素 2 字节计算，跨全层的每个 128-token 逻辑页是 12 MiB，79 页合计 <strong>948 MiB</strong>。四卡各自从远端完整读取需要 3,792 MiB。按组读取一份可减少远端重复传输，仍要支付组内分发、显存写入和同步成本。这里只计算逻辑净载荷。</p>
+<p>若其余工作等同本地命中，有约束四卡的远端命中均值要低于 100 ms，查找、回填、分发及等待最慢卡的净新增总耗时就要<strong>小于约 37.73 ms</strong>。无约束的对应余量是 37.85 ms。若整份 948 MiB 都在关键路径上，即便暂不计其他开销，也需要超过约 26.35 GB/s 的有效数据传输速率。以上是预算，远端链路尚未实测。</p>
+<ul>
+<li><strong>精度。</strong> 在实例 A 写入并清空实例 B 的本地缓存，强制 B 走远端回填。对比 B 本地命中，逐页校验 K/V、128 条有序候选与累计分数。强制失败时与未命中基线对比。已有本地命中与未命中的首选序列一致率为有约束 92/100、无约束 97/100，上线前还需核查这一差异及业务召回指标。</li>
+<li><strong>可靠性。</strong> 覆盖同前缀换末页、历史增长和改写、跨租户同名用户、模型切换、并发发布、过期、缺页与单卡超时。不得混用不同版本，也不能让四卡分别选择命中和重算。</li>
+<li><strong>性能。</strong> 用相同请求序列，按本地命中、远端命中、全局未命中、失败回退分别测量，再回放真实流量比例。每轮重建规定的缓存状态，关闭采样，按 A₁ → B₁ → B₂ → A₂ 各预热 10 次、计时 500 次。记录请求命中率、token 复用率、远端读取字节、回退率、各阶段耗时、端到端均值和 P99。单报排队及含排队的用户时延。两对均改善、整图无回退、精度通过且未命中和尾时延无持续退化时才保留。全局未命中的 100 ms 目标单独验收。</li>
+</ul>
+<p><a href="profile.html#distributed-kvc">时延估算与四卡路径</a> · <a href="cache.csv">单卡与四卡原始对照</a></p>
+<h2>从单卡到四卡，先确定能缩短哪段时间</h2>
 <div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
 <thead>
 <tr>

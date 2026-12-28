@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Qwen3-30B-A3B 推理性能分析与优化方案 · vLLM-GR</title>
-<meta name="description" content="Ascend 950DT 上 vLLM-GR 的 Qwen3-30B-A3B 实测。对比前缀缓存、约束搜索和多卡分片，汇总 Prefill、MoE 与 Attention 的优化验证和实验方案。">
+<meta name="description" content="Ascend 950DT 上 vLLM-GR 的 Qwen3-30B-A3B 实测。分析分布式 KVC 的适用条件，对比前缀缓存、约束搜索和多卡分片，汇总 Prefill、MoE 与 Attention 的优化验证和实验方案。">
 <link rel="stylesheet" href="notes.css">
 <style>
 .lead .report-link{display:inline-flex;align-items:center;gap:12px;max-width:100%;min-height:48px;margin-top:19px;padding:10px 18px;border-radius:7px;background:#006e61;color:#fff;text-decoration:none;font-size:16px;line-height:1.45;font-weight:650}
@@ -22,20 +22,20 @@
 <div>
 <div class="eyebrow">ASCEND 950DT &nbsp; / &nbsp; 2026.12.27 – 12.28</div>
 <h1>Qwen3-30B-A3B<span>推理性能分析与优化方案</span></h1>
-<p>有约束搜索、前缀缓存未命中时，四卡把平均时延从 432.38 ms 降到 <strong>153.92 ms</strong>。复用 10,112 个前缀 token 后，四卡降到 <strong>62.27 ms</strong>。未命中场景仍高于 100 ms 目标。</p>
+<p>四卡有约束搜索中，本地复用 10,112 个前缀 token，平均时延从 153.92 ms 降至 <strong>62.27 ms</strong>，缩短 <strong>59.54%</strong>。优先验证分布式 KVC 能否让跨实例请求也复用这段历史。</p>
 <div class="method">输入 10,240 tokens · Batch 1 · Beam 128 × 3 步 · BF16 整图</div>
 <a class="report-link" href="profile.html">
 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="22" viewBox="0 0 20 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 1.5h9l5 5v14H3zM12 1.5v5h5M6.5 11h7M6.5 15h5"/></svg>
-<span>查看分析与优化方案</span><small>共 9 页</small>
+<span>查看分析与优化方案</span><small>共 10 页</small>
 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9h14m-6-6 6 6-6 6"/></svg>
 </a>
-<div class="guide"><a href="parallel.html#prefill">Prefill 切分与融合</a><a href="parallel.html#decode">Decode 切分与优化</a><a href="profile.html#latency-target">100 ms 时延预算</a></div>
+<div class="guide"><a href="profile.html#distributed-kvc">分布式 KVC 与时延估算</a><a href="parallel.html#prefill">Prefill 切分与融合</a><a href="parallel.html#decode">Decode 切分与优化</a><a href="profile.html#latency-target">100 ms 时延预算</a></div>
 </div>
 <figure>
-<figcaption>有约束搜索的平均请求时延 <small>（ms）</small></figcaption>
-<div class="legend"><span><i class="one"></i>单卡</span><span><i class="four"></i>四卡</span><span style="margin-left:auto">四卡降幅</span></div>
-<div class="chart-row"><span>Miss</span><div class="bars"><i class="one" style="width:100%"></i><b>432.38</b><i class="four" style="width:35.5976%"></i><b>153.92</b></div><strong>64.40%</strong></div>
-<div class="chart-row"><span>Hit</span><div class="bars"><i class="one" style="width:18.586%"></i><b>80.36</b><i class="four" style="width:14.402%"></i><b>62.27</b></div><strong>22.51%</strong></div>
+<figcaption>本地前缀命中节省了多少时间 <small>（有约束 · ms）</small></figcaption>
+<div class="legend"><span><i class="one"></i>未命中</span><span><i class="four"></i>本地命中</span><span style="margin-left:auto">均值降幅</span></div>
+<div class="chart-row"><span>单卡</span><div class="bars"><i class="one" style="width:100.0000%"></i><b>432.38</b><i class="four" style="width:18.5863%"></i><b>80.36</b></div><strong>81.41%</strong></div>
+<div class="chart-row"><span>四卡</span><div class="bars"><i class="one" style="width:35.5976%"></i><b>153.92</b><i class="four" style="width:14.4019%"></i><b>62.27</b></div><strong>59.54%</strong></div>
 <div class="fig-note"><span>每场景预热 10 次，计时 100 次</span><a href="cache.html">查看两种搜索的 Mean 和 P99 →</a></div>
 </figure>
 </div>
@@ -50,7 +50,7 @@
 <section id="analysis">
 <div class="group"><div class="eyebrow">02 &nbsp; / &nbsp; PROFILING</div><h2>性能分析</h2><p>用采样定位阶段和算子瓶颈。正式时延均在关闭 profiling 后测量。</p></div>
 <div class="entries">
-<a href="profile.html"><b>分析与优化方案 · 9 页完整报告</b><span>有约束、缓存未命中，每组连续采集 3 次。预填充缩短约 257 ms，占两组时延差的约 90%。</span></a>
+<a href="profile.html"><b>分析与优化方案 · 10 页完整报告</b><span>单卡与四卡的性能拆解、Prefill 和 Decode 切分图、100 ms 预算，以及分布式 KVC 的收益估算。</span></a>
 <a href="operator-analysis.html"><b>Attention 与 MoE 的算子对照</b><span>对照各进程的 AIC 周期、访存和 MAC 活跃度。逐层检查四卡 Decode 前五层 GMM 变慢的现象。</span></a>
 <a href="operators.html"><b>交互式算子明细</b><span>按进程、请求、阶段和层号筛选 58,200 条记录，查看 AIC、AIV 耗时及流水占比。约 3.3 MiB。</span></a>
 <a href="constraints.html"><b>约束搜索节省的时间去了哪里</b><span>对照有约束和无约束的投影、候选选择与两次 Decode，区分同卡采样和跨卡压测。</span></a>
@@ -59,11 +59,12 @@
 <a href="beam-1024.html"><b>目标 Beam 1024 的覆盖范围与显存分析</b><span>有约束使用 256 → 1024 → 1024，无约束固定为 1024。分别列出 24 组结果和显存不足的原因。</span></a>
 </div></section>
 <section id="design">
-<div class="group"><div class="eyebrow">03 &nbsp; / &nbsp; DESIGN</div><h2>优化方案</h2><p>前两篇说明已实测的改动。最后一篇列出待验证的实验和通过条件。</p></div>
+<div class="group"><div class="eyebrow">03 &nbsp; / &nbsp; DESIGN</div><h2>优化方案</h2><p>优先验证跨实例复用用户历史。全局未命中时，继续优化 Prefill 和 Decode。</p></div>
 <div class="entries">
+<a href="proposals.html#distributed-kvc"><b>P0 · 分布式 KVC 如何复用用户历史</b><span>先路由到已有缓存的实例，再尝试按组取回缺页。四卡有约束的远端命中要低于 100 ms，净新增耗时需控制在约 37.73 ms 以内。</span></a>
 <a href="parallel.html"><b>四卡如何协作处理一条请求</b><span>图解 Prefill 的前后页配对和 Decode 的 Beam 分片，说明如何全局选出 128 条候选。</span></a>
-<a href="rfc-1360.html"><b>单卡优化与四卡并行设计 · RFC #1360</b><span>英文原文节选与设计图。包含单卡五项改动、缓存命中和未命中时延、四卡并行与 100 ms 预算。</span></a>
-<a href="proposals.html"><b>待验证的七项算子优化实验</b><span>从 Prefill 的注意力修正和 W13 融合，到 Decode 的小矩阵 GMM 与前缀 KV 复用，逐项说明验收和回退方法。</span></a>
+<a href="rfc-1360.html"><b>分布式 KVC 与四卡推理优化 · RFC #1360</b><span>英文原文节选与设计图。包含单卡五项改动、缓存命中和未命中时延、四卡并行与 100 ms 预算。</span></a>
+<a href="proposals.html"><b>七项算子与运行时优化实验</b><span>从 Prefill 的注意力修正和 W13 融合，到 Decode 的小矩阵 GMM 与前缀 KV 复用，逐项说明验收和回退方法。</span></a>
 </div></section>
 </main>
 <footer><span>Qwen3-30B-A3B · 离线合成输入，结果仅适用于各文所列配置。</span><a href="#top">返回顶部 ↑</a></footer>

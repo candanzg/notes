@@ -1,14 +1,15 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Qwen3 单卡优化与四卡并行设计 · Qwen3-30B-A3B</title><link rel="stylesheet" href="notes.css"><style>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Qwen3 分布式 KVC、单卡优化与四卡并行设计 · Qwen3-30B-A3B</title><link rel="stylesheet" href="notes.css"><style>
  .qgr-return{display:flex;align-items:center;justify-content:space-between;gap:12px;width:auto;margin:0;padding:10px max(16px,calc((100% - 1120px)/2));background:#0b293e;color:#b1c8d6;font:500 13px/1.6 system-ui,'Microsoft Yahei',sans-serif;letter-spacing:0;border-bottom:1px solid #274657}
  .qgr-return a,.qgr-return a:visited{color:#fff;font-size:13px;font-weight:600;letter-spacing:0;text-decoration:none;padding:0;border:none;background:none;line-height:1.6}
  .qgr-return a:hover,.qgr-return a:focus-visible{color:#8ce8d5;text-decoration:underline}
  @media(max-width:480px){.qgr-return span{display:none}}
  @media print{.qgr-return{display:none}}
  </style></head><body class="note" data-qgr="rfc-1360"><div class="qgr-return"><a href="index.html">←  Qwen3-30B-A3B 专题</a><span>vLLM-GR   /   Ascend 950DT</span></div><main>
- <div class="eyebrow">RFC #1360   /   950DT   /   英文原文节选</div><h1>Qwen3 单卡优化与四卡并行设计</h1><article lang="en"><p><a href="https://github.com/vllm-project/vllm-gr/issues/1360" rel="noreferrer noopener">RFC #1360</a> 收录单卡五项改动、四卡分片和 100 ms 目标预算。可查看<a href="parallel.html#prefill">中文切分图</a>、<a href="parallel.html#decode">解码优化</a>、 <a href="benchmark.html">64 场景基线</a>和<a href="prefill-abba.html">逐项验证结果</a>。</p>
+ <div class="eyebrow">RFC #1360   /   950DT   /   英文原文节选</div><h1>Qwen3 分布式 KVC、单卡优化与四卡并行设计</h1><article lang="en"><p><a href="https://github.com/vllm-project/vllm-gr/issues/1360" rel="noreferrer noopener">RFC #1360</a> 收录分布式 KVC 方案、单卡五项改动、四卡分片和 100 ms 目标预算。可查看<a href="parallel.html#prefill">中文切分图</a>、<a href="parallel.html#decode">解码优化</a>、 <a href="benchmark.html">64 场景基线</a>和<a href="prefill-abba.html">逐项验证结果</a>。</p>
 <p>For Qwen3-30B-A3B generating three tokens from a 10,240-token prompt, the first forward pass takes about <strong>409 ms of a 483 ms request</strong> in a separate device-event run. There are only two decode passes. That makes prefill the main opportunity to reduce <strong>end-to-end (E2E) beam search latency</strong>. In particular, the last transformer layer computes outputs for thousands of query positions although the caller requests logits for just one position.</p>
 <p>The goal is to preserve the full prefix KV cache, ordered beams, scores and graph replay while reducing redundant work. The metric is offline wall time from the call to <code>GRLLM.beam_search</code> through device synchronization, including output handling. It excludes tokenization, network and serving queues.</p>
+<p><strong>P0 for repeated histories.</strong> With four 950DT devices, local prefix reuse lowered the constrained mean from 153.92 to 62.27 ms. The <a href="profile.html#distributed-kvc">distributed KV cache proposal</a> below extends this idea across instances. Its impact on real traffic still needs measurement.</p>
 <h2>Five changes in the inference path</h2>
 <p><a href="execution.svg"><img src="execution.svg" alt="Where the five changes apply in the E2E path, including full KV writes and final-layer row selection"></a></p>
 <h3>1. Share rotary coefficients across heads</h3>
@@ -201,6 +202,91 @@
 </div><p>Each row compares four devices with one at the same cache state. Speedup is the single-device mean divided by the four-device mean. P99 uses linear interpolation over the 100 timed requests in each configuration.</p>
 <p><strong>Output check.</strong> At a fixed cache state, all 400 single-device and four-device pairs produced identical ordered beams and cumulative scores. When switching from miss to hit, the first-ranked sequence stayed the same for 92 of 100 constrained prompts and 97 of 100 unconstrained prompts.</p>
 <p><a href="cache.html">Full comparison and methodology</a> · <a href="cache.csv">Download all eight results as CSV</a></p>
+<h3>P0 · Distributed KV cache for repeated user histories</h3>
+<p><strong>On four NPUs, reusing a local prefix cut constrained mean latency by 91.65 ms (59.54%).</strong> The proposal is to keep that reuse available when a returning user lands on another serving instance. A recommendation request can reuse an unchanged history even when the last 128 tokens contain new context. The benchmark above repeated the entire prompt. We still need to test changing suffixes and real traffic.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
+<thead>
+<tr>
+<th>Search</th>
+<th style="text-align:right">NPUs</th>
+<th style="text-align:right">Miss → local hit, mean</th>
+<th style="text-align:right">Time saved</th>
+<th style="text-align:right">Reduction</th>
+<th style="text-align:right">Speedup</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Constrained</td>
+<td style="text-align:right">4</td>
+<td style="text-align:right">153.92 → 62.27 ms</td>
+<td style="text-align:right">91.65 ms</td>
+<td style="text-align:right">59.54%</td>
+<td style="text-align:right">2.47×</td>
+</tr>
+<tr>
+<td>Unconstrained</td>
+<td style="text-align:right">4</td>
+<td style="text-align:right">153.64 → 62.15 ms</td>
+<td style="text-align:right">91.49 ms</td>
+<td style="text-align:right">59.55%</td>
+<td style="text-align:right">2.47×</td>
+</tr>
+<tr>
+<td>Constrained</td>
+<td style="text-align:right">1</td>
+<td style="text-align:right">432.38 → 80.36 ms</td>
+<td style="text-align:right">352.01 ms</td>
+<td style="text-align:right">81.41%</td>
+<td style="text-align:right">5.38×</td>
+</tr>
+<tr>
+<td>Unconstrained</td>
+<td style="text-align:right">1</td>
+<td style="text-align:right">430.74 → 80.05 ms</td>
+<td style="text-align:right">350.70 ms</td>
+<td style="text-align:right">81.42%</td>
+<td style="text-align:right">5.38×</td>
+</tr>
+</tbody>
+</table>
+</div><p>These are <strong>local hits</strong> from the paired 100-request run. Each row keeps the device count fixed. Deltas use the <a href="cache.csv">unrounded means</a>. Distributed hit rate, transfer time and remote-hit latency remain unmeasured.</p>
+<p><strong>How a request would use the cache</strong></p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
+<thead>
+<tr>
+<th>Route</th>
+<th>Action before graph replay</th>
+<th>Work left on four devices</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Local hit</td>
+<td>Prefer a healthy replica group holding the exact prefix if its queue is short. Pin its pages.</td>
+<td>Each rank processes the last 128 tokens.</td>
+</tr>
+<tr>
+<td>Local miss, remote hit</td>
+<td>Look up one committed prefix version. Fetch missing pages once per group, distribute them locally and check readiness across all four ranks.</td>
+<td>Replay the same 128-token graph only after every rank has the same 79 pages for all 48 layers.</td>
+</tr>
+<tr>
+<td>Global miss or failed restore</td>
+<td>On expiry, mismatch, timeout or any rank failure, discard staged pages on all ranks and resume the full prompt path.</td>
+<td>Process 2,560 positions per rank. After success, publish reusable pages asynchronously.</td>
+</tr>
+</tbody>
+</table>
+</div><p>Keep user history separate from request-specific beam suffixes. Scope each entry by tenant and cache salt, user and history version, exact prefix token digest and length, model revision, positional encoding, KV dtype and layout. Publish an immutable page manifest only after the data is complete. Pin pages through replay and evict unused entries by age and capacity. The first experiment admits only the measured 79-page layout. Other prefix lengths need compatible captured graphs.</p>
+<p><strong>Transfer budget.</strong> In this workload, 79 pages × 128 tokens × 48 layers × 2 (K and V) × 4 KV heads × 128 elements × 2 bytes = <strong>948 MiB</strong> of logical BF16 payload per full prefix. Four independent remote fetches would move 3,792 MiB. Compare one group fetch plus local fan-out against that baseline, including fan-out, page mapping and the slowest rank. Prefer routing to resident data when queueing costs less than moving it.</p>
+<p>With the same remaining work, a constrained remote hit has <strong>less than 37.73 ms</strong> of additional mean latency to stay below 100 ms (100 − 62.27). That difference is a planning limit. It does not predict P99. Record lookup, transfer, synchronization and fallback from the start of the decision. Measure queueing separately and report service latency including the queue. The original <strong>global miss</strong> target stays independent of hit rate.</p>
+<p><strong>Integration and acceptance.</strong> The inspected GR <a href="https://github.com/vllm-project/vllm-gr/blob/708a4f26bbe5e8dba64f3655d656603bd99531ec/vllm_gr/config/execution.py#L46-L69" rel="noreferrer noopener">async scheduler guard</a> rejects <code>kv_transfer_config</code>, and the <a href="https://github.com/vllm-project/vllm-gr/blob/708a4f26bbe5e8dba64f3655d656603bd99531ec/vllm_gr/platforms/npu/user_kv.py#L32-L38" rel="noreferrer noopener">Ascend User KV guard</a> requires one rank. Start with cache-aware routing, then add a coordinated import and publication path outside graph replay. The <a href="https://docs.vllm.ai/en/latest/api/vllm/distributed/kv_transfer/kv_connector/v1/base/" rel="noreferrer noopener">vLLM connector lifecycle</a> is a design reference. The four-device experiment needs its own coordination.</p>
+<ol>
+<li>Replay the same history on instance A and force a cold local lookup on B. Include changed final pages, updated histories, expired entries, wrong namespaces and injected rank timeouts. Verify all restored pages, ordered beams and scores against a local hit on the same input. Compare fallback with a full miss. Investigate the observed 92/100 and 97/100 first-choice agreement across cache states before rollout.</li>
+<li>Run paired ABBA rounds with profiling off, 10 warm-ups and 500 timed requests per round. Reset and seed caches to the prescribed state each round. Separate local hits, remote hits and global misses. Track request and token hit rates, bytes transferred, fallbacks, mean and P99 by route and across the actual traffic mix. Require both pairs to improve, no graph fallback and no sustained tail or cold-path regression.</li>
+</ol>
+<p><a href="profile.html#distributed-kvc">Distributed KVC plan and latency calculator</a> · <a href="proposals.html#distributed-kvc">Rollout and validation</a></p>
 <h3>How four NPUs share one request</h3>
 <p><strong>Prefill splits prompt positions. Decode splits parent beams.</strong> Each process (rank) holds the full BF16 model on one NPU with tensor parallel size 1. A separate four-rank HCCL group exchanges the state needed for a single search. The experimental implementation uses the same split for constrained and unconstrained search. All indices below start at zero.</p>
 <h4>Prefill — pair early and late pages</h4>
@@ -254,7 +340,7 @@
 </tbody>
 </table>
 </div><p>The 10 ms estimate is the residual against the rounded unprofiled mean. Profiling adds overhead, so these figures are for planning. The 98 ms total remains unverified.</p>
-<h3>Five optimization priorities</h3>
+<h3>Six optimization priorities</h3>
 <div class="table-scroll" tabindex="0" role="region" aria-label="数据表"><table>
 <thead>
 <tr>
@@ -264,6 +350,11 @@
 </tr>
 </thead>
 <tbody>
+<tr>
+<td>P0</td>
+<td>Distributed KV cache (KVC)</td>
+<td>Route repeated histories to warm replicas. On local misses, restore matching pages across the four ranks. Measure remote costs, output agreement and global misses separately.</td>
+</tr>
 <tr>
 <td>P0</td>
 <td>Prefill attention</td>
@@ -293,6 +384,6 @@
 </table>
 </div><p><strong>What would prefill fusion save?</strong> In this BF16 run, the MoE gate and up projections (W13) write two 768-element vectors to device memory for each token–expert pair. A separate SwiGLU kernel reads both back to compute <code>SiLU(gate) × up</code>. The proposed fused kernel would keep both vectors on chip, preserve the BF16 rounding points and write only the 768-element activation needed by the down projection (W2). This is a proposed experiment. The optional fusion measured in step 5 above combines the attention QKV projection, Q/K RMSNorm and RoPE.</p>
 <p><strong>The fastest mixed-precision pilot still failed the output check.</strong> In a short in-process ABAB test with 48 distinct inputs per mode and two timed observations per input per version, the candidate averaged <strong>108.40 ms constrained</strong> and <strong>109.52 ms unconstrained</strong>. For constrained search, the first-ranked sequence matched BF16 on only <strong>29 of 48 inputs</strong>. No input in either mode matched the full ordered candidate list and all scores. We excluded this candidate from the BF16 results and did not advance it to the full ABBA test.</p>
-<p><strong>Next step.</strong> For BF16, prioritize prefill attention and MoE together. Even halving the time spent in the main attention kernel and both expert matrix multiplications on every rank would save about 37 ms under ideal scaling, leaving about 22 ms to find elsewhere. Mixed precision came closest to 100 ms, but would need to recover output equivalence and cut a further 8–10 ms. Recheck both search modes with profiling off, require both ABBA pairs to improve and reject any output drift, graph fallback or sustained P99 regression.</p>
-<p><a href="parallel.html">Four-device design</a> · <a href="operator-analysis.html">Operator measurements</a> · <a href="proposals.html">Seven proposed experiments and validation criteria</a></p>
+<p><strong>Next steps.</strong> Prioritize distributed prefix reuse for repeated user histories. For true misses in BF16, optimize prefill attention and MoE together. Even halving the time spent in the main attention kernel and both expert matrix multiplications on every rank would save about 37 ms under ideal scaling, leaving about 22 ms to find elsewhere. Mixed precision came closest to 100 ms, but would need to recover output equivalence and cut a further 8–10 ms. Recheck both search modes with profiling off, require both ABBA pairs to improve and reject any output drift, graph fallback or sustained P99 regression.</p>
+<p><a href="parallel.html">Four-device design</a> · <a href="operator-analysis.html">Operator measurements</a> · <a href="proposals.html">Distributed KVC and seven operator experiments</a></p>
 </article><div class="related"><a href="prefill-abba.html">五项改动的 ABBA 验证</a> <a href="prefill.html">Prefill 与 MoE 分析</a> <a href="https://github.com/vllm-project/vllm-gr/issues/1360" rel="noreferrer noopener">GitHub RFC #1360 ↗</a> </div></main></body></html>
