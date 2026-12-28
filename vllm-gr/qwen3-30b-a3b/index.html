@@ -6,6 +6,13 @@
 <title>Qwen3-30B-A3B 推理性能分析与优化方案 · vLLM-GR</title>
 <meta name="description" content="Ascend 950DT 上 vLLM-GR 的 Qwen3-30B-A3B 实测。对比前缀缓存、约束搜索和多卡分片，汇总 Prefill、MoE 与 Attention 的优化验证和实验方案。">
 <link rel="stylesheet" href="notes.css">
+<style>
+.lead .report-link{display:inline-flex;align-items:center;gap:12px;max-width:100%;min-height:48px;margin-top:19px;padding:10px 18px;border-radius:7px;background:#006e61;color:#fff;text-decoration:none;font-size:16px;line-height:1.45;font-weight:650}
+.lead .report-link:hover,.lead .report-link:focus-visible{background:#084854}
+.report-link svg{flex:none}
+.report-link small{font-size:14px;font-weight:500;white-space:nowrap;padding-left:12px;border-left:1px solid #75beb3;color:#e3fffa}
+@media(max-width:380px){.lead .report-link{padding:10px 13px;gap:9px;font-size:15px}.report-link small{padding-left:9px;font-size:13px}}
+</style>
 </head>
 <body class="home" id="top">
 <header class="mast"><div><b>vLLM-GR<span>/</span><em style="font-style:normal">推理性能笔记</em></b>
@@ -17,6 +24,11 @@
 <h1>Qwen3-30B-A3B<span>推理性能分析与优化方案</span></h1>
 <p>有约束搜索、前缀缓存未命中时，四卡把平均时延从 432.38 ms 降到 <strong>153.92 ms</strong>。复用 10,112 个前缀 token 后，四卡降到 <strong>62.27 ms</strong>。未命中场景仍高于 100 ms 目标。</p>
 <div class="method">输入 10,240 tokens · Batch 1 · Beam 128 × 3 步 · BF16 整图</div>
+<a class="report-link" href="profile.html">
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="22" viewBox="0 0 20 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 1.5h9l5 5v14H3zM12 1.5v5h5M6.5 11h7M6.5 15h5"/></svg>
+<span>查看分析与优化方案</span><small>共 9 页</small>
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9h14m-6-6 6 6-6 6"/></svg>
+</a>
 <div class="guide"><a href="parallel.html#prefill">Prefill 切分与融合</a><a href="parallel.html#decode">Decode 切分与优化</a><a href="profile.html#latency-target">100 ms 时延预算</a></div>
 </div>
 <figure>
@@ -38,7 +50,7 @@
 <section id="analysis">
 <div class="group"><div class="eyebrow">02 &nbsp; / &nbsp; PROFILING</div><h2>性能分析</h2><p>用采样定位阶段和算子瓶颈。正式时延均在关闭 profiling 后测量。</p></div>
 <div class="entries">
-<a href="profile.html"><b>从单卡到四卡，时间省在哪里</b><span>有约束、缓存未命中，每组连续采集 3 次。预填充缩短约 257 ms，占两组时延差的约 90%。</span></a>
+<a href="profile.html"><b>分析与优化方案 · 9 页完整报告</b><span>有约束、缓存未命中，每组连续采集 3 次。预填充缩短约 257 ms，占两组时延差的约 90%。</span></a>
 <a href="operator-analysis.html"><b>Attention 与 MoE 的算子对照</b><span>对照各进程的 AIC 周期、访存和 MAC 活跃度。逐层检查四卡 Decode 前五层 GMM 变慢的现象。</span></a>
 <a href="operators.html"><b>交互式算子明细</b><span>按进程、请求、阶段和层号筛选 58,200 条记录，查看 AIC、AIV 耗时及流水占比。约 3.3 MiB。</span></a>
 <a href="constraints.html"><b>约束搜索节省的时间去了哪里</b><span>对照有约束和无约束的投影、候选选择与两次 Decode，区分同卡采样和跨卡压测。</span></a>
