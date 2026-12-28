@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>candanzg / Notes · 技术笔记</title>
+<meta name="description" content="查阅 candanzg 的工程手记和推理性能笔记，涵盖飞书与 Codex 工作流、vLLM-GR 性能实测、算子分析和分布式 KV Cache 方案。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20class%3D%22brand-mark%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2236%22%20height%3D%2236%22%20fill%3D%22none%22%20viewBox%3D%220%200%2036%2036%22%20aria-hidden%3D%22true%22%3E%0A%3Crect%20width%3D%2236%22%20height%3D%2236%22%20rx%3D%2210%22%20fill%3D%22%2308786d%22%2F%3E%3Cpath%20d%3D%22m7%2022%2011%205.5L29%2022M7%2017.5%2018%2023l11-5.5%22%20stroke%3D%22%2388efcf%22%20stroke-width%3D%222.1%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%2F%3E%3Cpath%20d%3D%22m6%2012.5%2012-6%2012%206-12%206z%22%20fill%3D%22%23fff%22%2F%3E%3C%2Fsvg%3E">
+<script>
+try{if(localStorage.getItem('notes-color')==='dark')document.documentElement.dataset.theme='dark'}catch{}
+</script>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--bg:#f5f8f9;--paper:#fff;--fg:#102b3c;--sub:#577080;--line:#dce5e9;--edge:#e8eef0;--accent:#006f66;--soft:#e2f5ef;--hover:#f1faf8;--blue:#3268af;--sky:#e8f1fe;--orange:#b56220;--sand:#fff1df;--shadow:0 3px 8px #0f304005}
+:root[data-theme=dark]{color-scheme:dark;--bg:#09171f;--paper:#10252f;--fg:#edf7fb;--sub:#adc0ca;--line:#2c434e;--edge:#263c46;--accent:#6ee6cc;--soft:#124239;--hover:#14343c;--blue:#9fc6ff;--sky:#203d60;--orange:#ffbf78;--sand:#493525;--shadow:none}
+body{margin:0;color:var(--fg);background:var(--bg);font:16px/1.6 "Segoe UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+h1,h2,h3,p,ul{margin:0}
+a{text-decoration:none;color:inherit}
+button,input{font:inherit;color:inherit}
+button{border:none;background:none;cursor:pointer;padding:0}
+a:focus-visible,button:focus-visible{outline:3px solid #e39735;outline-offset:3px;border-radius:4px}
+.icons{position:absolute;overflow:hidden}
+.i{display:inline-block;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle;flex:none}
+.frame{width:min(1152px,91vw);margin-inline:auto}
+header{background:var(--paper);border-bottom:1px solid var(--line)}
+.topline,.brand,.headlinks,.github,.call,.actions,.kicker,.heading,.search,.group h3,.quick,footer{display:flex;align-items:center}
+.topline{min-height:72px;justify-content:space-between}
+.brand{font-size:21px;font-weight:690;letter-spacing:-.7px;line-height:1;gap:11px}
+.brand-mark{height:35px;width:35px;display:block}
+.brand span{color:var(--sub);font-size:20px;font-weight:500;letter-spacing:-.3px}
+.brand b{color:#90a8b1;font-weight:400}
+.headlinks{gap:26px;font-size:14px;font-weight:580}
+.github{gap:8px}.github .i:last-child{width:15px;height:15px;color:var(--sub)}
+.headlinks a:hover,footer a:hover,.reset:hover{color:var(--accent)}
+.switch{border-left:1px solid var(--line);padding-left:17px}
+#theme{border-radius:8px;color:var(--sub);display:grid;place-items:center;width:36px;height:36px}
+#theme:hover{color:var(--accent);background:var(--hover)}
+[data-theme=light] .day,[data-theme=dark] .night{display:none}
+.hero{margin:32px 0 34px;border-radius:19px;position:relative;overflow:hidden;isolation:isolate;color:#f6fcff;display:flex;align-items:center;background:radial-gradient(ellipse at 86% 37%,#0d4953 0%,transparent 55%),linear-gradient(112deg,#0c2338 2%,#0b3245 73%,#0b3241);box-shadow:inset 0 0 0 1px #07364e21}
+.chip{position:absolute;right:0;top:0;width:58%;height:100%;object-fit:cover;object-position:55% 50%;mask-image:linear-gradient(to right,transparent,#000 22%);z-index:-1;pointer-events:none}
+.hero-copy{padding:40px 0 43px 48px;position:relative;max-width:60%}
+.kicker{gap:12px;color:#c0dbe1;font-size:14px;font-weight:550;letter-spacing:.015em}
+.kicker strong{font:600 13px/1.55 "Segoe UI",sans-serif;letter-spacing:.035em;background:#12515a88;border:1px solid #3c928c99;padding:2px 10px 3px;border-radius:6px;color:#85f3da}
+.hero h1{font-size:clamp(35px,4.35vw,55px);font-weight:680;line-height:1.16;letter-spacing:-.042em;margin:15px 0 10px}
+.hero p{font-size:clamp(15px,1.35vw,17px);color:#c4dce4;line-height:1.8;text-wrap:balance;letter-spacing:.01em}
+.hero p span{white-space:nowrap}
+.actions{margin-top:27px;gap:14px;flex-wrap:wrap}
+.call{gap:11px;justify-content:center;min-height:46px;padding:0 21px;font-size:15px;line-height:1.3;font-weight:650;border-radius:8px}
+.call .i{width:18px;height:18px}
+.primary{color:#072f34;background:#67e7c7}
+.primary:hover{background:#96f4db}
+.secondary{color:#edffff;background:#efffff08;border:1px solid #688590}
+.secondary:hover{background:#ffffff18;border-color:#bfebf1}
+.hero a:focus-visible{outline-color:#98ffe3}
+#directory{scroll-margin:20px}
+.heading{justify-content:space-between;gap:16px;margin-bottom:19px}
+h2{font-size:25px;line-height:1.35;letter-spacing:-.03em}
+.search{width:316px;max-width:100%;background:var(--paper);border:1px solid var(--line);border-radius:9px;padding:0 12px;gap:9px;height:43px;box-shadow:var(--shadow);color:var(--sub)}
+.search .i{width:18px;height:18px}
+.search:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--soft)}
+.search input{min-width:0;width:100%;flex:1;background:none;border:0;padding:0;outline:0;font-size:14px;color:var(--fg)}
+.search input::-webkit-search-cancel-button{display:none}
+.search input::placeholder{color:var(--sub);opacity:.94}
+kbd{font:13px/21px ui-monospace,monospace;width:22px;border:1px solid var(--line);border-radius:4px;background:var(--bg);text-align:center}
+#clear{display:grid;place-items:center;height:36px;width:30px}
+#clear:hover{color:var(--accent)}
+.directory{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:start}
+.group{background:var(--paper);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);scroll-margin-top:16px;overflow:hidden;--main:var(--accent);--tag:var(--soft)}
+#analysis{--main:var(--blue);--tag:var(--sky)}
+#benchmarks{--main:var(--orange);--tag:var(--sand)}
+.group h3{margin:0 21px;gap:12px;min-height:73px;border-bottom:1px solid var(--line);font-size:18px;line-height:1.3;font-weight:680}
+.group h3 .i{box-sizing:content-box;padding:8px;width:21px;height:21px;color:var(--main);background:var(--tag);border-radius:10px}
+.group h3 small{margin-left:auto;font-size:13px;font-weight:500;color:var(--sub)}
+.group ul{list-style:none;padding:0}
+.group li+li a:before{content:"";position:absolute;top:0;left:21px;right:21px;height:1px;background:var(--edge)}
+.group a{display:flex;gap:8px;align-items:center;justify-content:space-between;position:relative;padding:16px 19px 16px 22px;min-height:81px}
+.group a:focus-visible{outline-offset:-3px}
+.group a:hover,.group a:focus-visible{background:var(--hover);color:var(--accent)}
+.group a:hover .i{color:var(--accent);transform:translateX(2px)}
+.group a .i{width:16px;height:16px;color:#8099a5}
+.group b,.group em{display:block;line-height:1.5;text-wrap:pretty}
+.group b{font-size:15.5px;font-weight:620;letter-spacing:-.012em}
+.group em{font-size:13px;font-style:normal;color:var(--sub);margin-top:5px}
+.quick{display:none}
+#matches{margin:-5px 0 17px;color:var(--sub);font-size:14px}
+#empty{text-align:center;border-radius:12px;border:1px solid var(--line);background:var(--paper);padding:38px 15px}
+#empty p{color:var(--sub);font-size:14px;margin:6px 0 13px}
+.reset{color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:4px}
+footer{justify-content:space-between;margin-top:35px;padding:20px 0 27px;border-top:1px solid var(--line);color:var(--sub);font-size:13px}
+footer a{display:flex;align-items:center;gap:6px}
+footer .i{width:15px;height:15px;transform:rotate(-90deg)}
+.guide{grid-column:1/-1;display:flex;align-items:center;--main:#7754b3;--tag:#f1edfc}
+[data-theme=dark] .guide{--main:#cbb6fa;--tag:#372f51}
+.guide h3{margin:0;padding:0 23px 0 21px;border:0;position:relative}
+.guide h3:after{content:"";position:absolute;right:0;width:1px;height:28px;background:var(--line)}
+.guide small{display:none}
+.guide ul{flex:1}
+.guide a{min-height:73px;padding-block:12px}
+.guide a span{display:flex;align-items:baseline;gap:22px}
+.guide em{margin-top:0;font-size:14px}
+@media(max-width:1090px){
+ .hero-copy{padding-left:36px}.hero p{max-width:27em}.chip{width:54%}
+ .directory{gap:14px}.group h3{margin:0 16px}
+ .group a{padding:15px 13px 15px 16px}.group li+li a:before{left:16px;right:16px}
+ .guide h3{margin:0;padding-inline:16px}.guide a span{gap:16px}
+ .group b{font-size:15px}.group em{font-size:12.5px}
+}
+@media(max-width:910px){
+ .topline{min-height:64px}.hero{margin:24px 0 26px}.hero-copy{padding:30px 0 33px 28px}
+ .hero p{max-width:23em;line-height:1.65}.chip{width:53%;height:auto;top:50%;transform:translateY(-50%);right:-2%;mask-image:linear-gradient(to right,transparent,#000 29%),linear-gradient(transparent,#000 15% 86%,transparent);mask-composite:intersect}
+ .call{font-size:14px;padding:0 16px;min-height:43px;gap:8px}
+ .directory{grid-template-columns:1fr;gap:18px}.group ul{display:grid;grid-template-columns:1fr 1fr}
+ .group li+li a:before{display:none}.group a{padding:14px 18px;min-height:77px;border-bottom:1px solid var(--edge)}
+ .guide ul{display:block}.guide a span{display:block}.guide em{margin-top:4px}.guide a{border:0}
+ .group h3{min-height:66px}.group em{font-size:13px}
+ .quick{display:flex;gap:20px;font-size:14px;color:var(--accent);font-weight:600;margin-bottom:16px}
+ .quick a{padding:3px 0;border-bottom:1px solid var(--line)}
+ .quick a:focus-visible,.quick a:hover{border-color:currentColor}
+ .heading{margin-bottom:13px}h2{font-size:23px}
+}
+@media(max-width:670px){
+ .frame{width:calc(100% - 32px)}.topline{min-height:60px}.brand{font-size:18px;gap:8px}.brand span{font-size:17px}
+ .brand-mark{width:30px;height:30px}.headlinks{gap:12px}.github span,.github .i:last-child{display:none}
+ .switch{padding-left:8px}#theme{width:32px}
+ .hero{margin:18px 0 23px;border-radius:14px}.hero-copy{padding:24px 20px;max-width:100%;width:100%}
+ .kicker{font-size:12px;gap:9px}.kicker strong{font-size:12px;padding:2px 8px}
+ .hero h1{font-size:clamp(26px,6.6vw,36px);margin:18px 0 9px}
+ .hero p{font-size:14px;max-width:23em}.chip{width:230px;height:auto;top:-16px;right:-18px;opacity:.86;transform:none;mask-image:linear-gradient(to right,transparent 8%,#000 41%),linear-gradient(#000 73%,transparent)}
+ .actions{gap:10px;margin-top:20px}.call{font-size:14px;min-height:42px;padding:0 15px}
+ .heading{flex-wrap:wrap;gap:13px}h2{font-size:22px}.search{width:100%;height:43px}.search input{font-size:16px}
+ .quick{justify-content:space-between;gap:6px}.quick a{text-align:center;background:var(--paper);border:1px solid var(--line);border-radius:7px;flex:1;padding:7px 0;font-size:13px}
+ .group ul{display:block}.group a{padding:14px 17px 14px 18px;min-height:76px;border:0}
+ .group li+li a:before{display:block}.group h3{gap:10px;min-height:62px;font-size:17px}
+ .group h3 .i{width:19px;height:19px;padding:7px}.group b{font-size:15.5px}
+ .guide{display:block}.guide h3{margin:0 16px;padding:0;border-bottom:1px solid var(--line)}.guide h3:after{display:none}.guide small{display:block}
+ .group em{font-size:13px}footer{margin-top:26px}kbd{display:none}
+}
+@media(max-width:475px){
+ .chip{width:178px;top:-6px;right:-10px;mask-image:linear-gradient(to right,transparent,#000 28%),linear-gradient(#000 75%,transparent)}
+ .hero h1{margin-top:31px;font-size:clamp(26px,7.45vw,32px)}
+ .headlinks>a:first-child{display:none}
+}
+@media(max-width:365px){
+ .hero-copy{padding:20px 15px}.chip{width:128px;top:0;right:-5px}
+ .hero h1{margin-top:26px}.call{padding:0 11px;font-size:13px;gap:6px}.actions{gap:8px}
+ .frame{width:calc(100% - 24px)}.quick a{font-size:12px}
+}
+@media (prefers-reduced-motion:no-preference){.call,.group a,.group a .i{transition:background .16s ease,color .16s ease,transform .16s ease}}
+@media print{.chip,.headlinks,.search,.quick,.actions,footer{display:none}.hero{background:#fff;margin:0;color:#122b3b}.hero-copy{padding:12px 0;max-width:none}.hero p,.kicker,.kicker strong{color:#122b3b}body{background:white}.group{break-inside:avoid}}
+</style>
+</head>
+<body id="top">
+<svg xmlns="http://www.w3.org/2000/svg" class="icons" width="0" height="0" aria-hidden="true">
+<symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><path d="M6 7.5v9M6 15c0-6 12 0 12-10m-4 3 4-4 4 4"/></symbol>
+<symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2.5 12l9.5 4.8 9.5-4.8m-19 4 9.5 4.8 9.5-4.8"/></symbol>
+<symbol id="i-pulse" viewBox="0 0 24 24"><path d="M2 13h4l4-10 4 18 3-8h5"/></symbol>
+<symbol id="i-bars" viewBox="0 0 24 24"><path d="M3 3v17h18M8 16v-6m5 6V4m5 12v-4"/></symbol>
+<symbol id="i-git" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .9a11.2 11.2 0 0 0-3.54 21.82c.56.1.76-.24.76-.54l-.02-2.11c-3.12.68-3.78-1.32-3.78-1.32-.51-1.3-1.25-1.64-1.25-1.64-1.02-.7.07-.69.07-.69 1.13.08 1.73 1.16 1.73 1.16 1 1.72 2.63 1.22 3.27.93.1-.73.39-1.22.71-1.5-2.49-.28-5.11-1.25-5.11-5.54 0-1.23.43-2.23 1.16-3.02-.12-.28-.5-1.43.1-2.97 0 0 .95-.3 3.09 1.15a10.73 10.73 0 0 1 5.62 0c2.14-1.45 3.08-1.15 3.08-1.15.61 1.54.23 2.69.11 2.97.72.79 1.15 1.79 1.15 3.02 0 4.31-2.62 5.25-5.12 5.53.4.35.76 1.03.76 2.08l-.01 3.1c0 .3.2.65.77.54A11.2 11.2 0 0 0 12 .9Z"/></symbol>
+<symbol id="i-sheet" viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M8.5 12h7m-7 4h5"/></symbol>
+<symbol id="i-external" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+<symbol id="i-go" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.9 14.2A9.1 9.1 0 0 1 9.8 3.1a9.1 9.1 0 1 0 11.1 11.1Z"/></symbol>
+<symbol id="i-clear" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+</svg>
+<header>
+<div class="frame topline">
+  <a class="brand" href="#top" aria-label="candanzg Notes 首页"><svg class="brand-mark" xmlns="http://www.w3.org/2000/svg" width="36" height="36" fill="none" viewBox="0 0 36 36" aria-hidden="true">
+<rect width="36" height="36" rx="10" fill="#08786d"/><path d="m7 22 11 5.5L29 22M7 17.5 18 23l11-5.5" stroke="#88efcf" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"/><path d="m6 12.5 12-6 12 6-12 6z" fill="#fff"/></svg>candanzg <b>/</b> <span>Notes</span></a>
+  <nav class="headlinks" aria-label="主导航">
+    <a href="#directory">笔记目录</a>
+    <a class="github" href="https://github.com/candanzg/notes" aria-label="GitHub 笔记仓库"><svg class="i" aria-hidden="true"><use href="#i-git"/></svg><span>GitHub</span><svg class="i" aria-hidden="true"><use href="#i-external"/></svg></a>
+    <div class="switch"><button id="theme" type="button" aria-label="切换显示模式"><span class="night"><svg class="i" aria-hidden="true"><use href="#i-moon"/></svg></span><span class="day"><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg></span></button></div>
+  </nav>
+</div>
+</header>
+<main class="frame">
+<section class="hero" aria-labelledby="feature">
+  <img class="chip" src="assets/inference-chip.svg" width="660" height="330" alt="">
+  <div class="hero-copy">
+    <div class="kicker"><strong>vLLM-GR</strong> Ascend 950DT</div>
+    <h1 id="feature">Qwen3-30B-A3B</h1>
+    <p>生成式推荐推理优化专题，涵盖<span>多卡实测、</span><span>算子分析与分布式 KV Cache</span>。</p>
+    <div class="actions">
+      <a class="call primary" href="vllm-gr/qwen3-30b-a3b/index.html">进入专题 <svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      <a class="call secondary" href="vllm-gr/qwen3-30b-a3b/profile.html"><svg class="i" aria-hidden="true"><use href="#i-sheet"/></svg> 查看完整报告</a>
+    </div>
+  </div>
+</section>
+<section id="directory" aria-labelledby="dir-title">
+  <div class="heading">
+    <h2 id="dir-title">笔记目录</h2>
+    <div class="search" role="search">
+      <svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="搜索标题或关键词" aria-label="搜索笔记" aria-keyshortcuts="/" aria-controls="entries" autocomplete="off" spellcheck="false">
+      <kbd id="key" aria-hidden="true">/</kbd>
+      <button id="clear" type="button" aria-label="清空搜索" hidden><svg class="i" aria-hidden="true"><use href="#i-clear"/></svg></button>
+    </div>
+  </div>
+  <nav id="quick" class="quick" aria-label="跳到分类">
+    <a href="#tools">工程手记</a>
+    <a href="#design">优化方案</a>
+    <a href="#analysis">性能分析</a>
+    <a href="#benchmarks">基准测试</a>
+  </nav>
+  <p id="matches" role="status" hidden></p>
+  <div class="directory" id="entries">
+    <section class="group guide" id="tools" aria-labelledby="title-tools">
+      <h3 id="title-tools"><svg class="i" aria-hidden="true"><use href="#i-branch"/></svg><span>工程手记</span><small>1 项</small></h3>
+      <ul>
+        <li data-tags="飞书 群聊 代码审查 自动化 工作流 GitHub vllm-gr Lark pull request review Windows 消息识别 去重"><a href="tools/feishu-codex-pr-review.html"><span><b>飞书 @我，Codex 自动检视 PR</b><em>识别群聊中的检视请求，去重并回写结果</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+      </ul>
+    </section>
+    <section class="group" id="design" aria-labelledby="title-design">
+      <h3 id="title-design"><svg class="i" aria-hidden="true"><use href="#i-layers"/></svg><span>优化方案</span><small>5 项</small></h3>
+      <ul>
+        <li data-tags="KVC prefix cache 分布式缓存 缓存命中 复用 KVCache"><a href="vllm-gr/qwen3-30b-a3b/proposals.html#distributed-kvc"><span><b>分布式 KV Cache</b><em>跨实例复用用户历史与四卡回填</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+        <li data-tags="并行策略 HCCL KV 通信 多卡 分布式"><a href="vllm-gr/qwen3-30b-a3b/parallel.html"><span><b>四卡并行切分</b><em>Prefill 分页，Decode 分配 Beam</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+        <li data-tags="W13 SwiGLU Attention GMM MoE QKV 预填充"><a href="vllm-gr/qwen3-30b-a3b/prefill.html"><span><b>Prefill 与算子融合</b><em>跟踪 48 层注意力和专家矩阵乘</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+        <li data-tags="性能调优 方案 GMM W13 SwiGLU 实验 算子融合"><a href="vllm-gr/qwen3-30b-a3b/proposals.html#A"><span><b>算子与运行时优化</b><em>Attention、MoE 与图执行实验</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+        <li data-tags="github 英文 提案 技术方案 分布式 KVC KV Cache 缓存命中"><a href="vllm-gr/qwen3-30b-a3b/rfc-1360.html"><span><b>RFC #1360</b><em>Qwen3 推理优化设计与验证结果</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+      </ul>
+    </section>
+    <section class="group" id="analysis" aria-labelledby="title-analysis">
+      <h3 id="title-analysis"><svg class="i" aria-hidden="true"><use href="#i-pulse"/></svg><span>性能分析</span><small>5 项</small></h3>
+      <ul>
+        <li data-tags="完整报告 KVC 命中率 模拟 100ms Prefill Decode Profiling 分布式 KV Cache"><a href="vllm-gr/qwen3-30b-a3b/profile.html"><span><b>分析与优化方案</b><em>10 页报告，含分布式 KVC 时延估算</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+        <li data-tags="AIC AIV GMM MAC 计算周期 Profiling"><a href="vllm-gr/qwen3-30b-a3b/operator-analysis.html"><span><b>Attention 与 MoE 算子对照</b><em>逐层查看计算、访存与流水线占比</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+        <li data-tags="Profiling kernel AIC AIV 算子浏览器"><a href="vllm-gr/qwen3-30b-a3b/operators.html"><span><b>交互式算子明细</b><em>按请求、阶段和层筛选 58,200 条记录</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+        <li data-tags="约束解码 Beam Search 有约束 无约束"><a href="vllm-gr/qwen3-30b-a3b/constraints.html"><span><b>约束搜索的耗时分布</b><em>对比候选筛选、投影和两次 Decode</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+        <li data-tags="宽 Beam OOM 性能分析 24 约束搜索"><a href="vllm-gr/qwen3-30b-a3b/beam-1024.html"><span><b>Beam 1024 显存分析</b><em>对比不同约束下的宽度与显存上限</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+      </ul>
+    </section>
+    <section class="group" id="benchmarks" aria-labelledby="title-benchmarks">
+      <h3 id="title-benchmarks"><svg class="i" aria-hidden="true"><use href="#i-bars"/></svg><span>基准测试</span><small>5 项</small></h3>
+      <ul>
+        <li data-tags="prefix cache hit miss KV Cache KVC 前缀缓存 4卡 1卡 实测"><a href="vllm-gr/qwen3-30b-a3b/cache.html"><span><b>单卡与四卡缓存对照</b><em>命中与未命中的 8 组均值和 P99</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+        <li data-tags="实测 3卡 4卡 性能 延迟 对比 CSV E2E"><a href="vllm-gr/qwen3-30b-a3b/abba.html"><span><b>三卡与四卡 ABBA 对照</b><em>每轮 500 次请求，可导出逐条数据</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+        <li data-tags="BF16 单卡 graph Beam width Batch"><a href="vllm-gr/qwen3-30b-a3b/benchmark.html"><span><b>单卡整图基线</b><em>64 组输入长度、批量与 Beam 组合</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+        <li data-tags="ABBA 单卡 Prefill 4.417% 性能 收益"><a href="vllm-gr/qwen3-30b-a3b/prefill-abba.html"><span><b>单卡优化验证</b><em>五项改动的端到端对照结果</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+        <li data-tags="128 256 512 1024 宽度 beam search 案例 OOM"><a href="vllm-gr/qwen3-30b-a3b/wide-beam.html"><span><b>宽 Beam 压测</b><em>192 个场景的时延与显存占用</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+      </ul>
+    </section>
+  </div>
+  <div id="empty" role="status" hidden>
+    <b>没有找到匹配的笔记</b>
+    <p>可以试试「缓存」「Beam」或「MoE」</p>
+    <button class="reset" id="reset" type="button">查看全部笔记</button>
+  </div>
+</section>
+</main>
+<footer class="frame"><span>candanzg · Notes</span><a href="#top">返回顶部 <svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a></footer>
+<script>
+const byId=id=>document.getElementById(id);
+const themeButton=byId('theme');
+function applyTheme(mode){
+  document.documentElement.dataset.theme=mode;
+  const title=mode==='dark'?'切换到浅色模式':'切换到深色模式';
+  themeButton.title=title;
+  themeButton.setAttribute('aria-label',title);
+}
+applyTheme(document.documentElement.dataset.theme);
+themeButton.addEventListener('click',()=>{
+  const mode=document.documentElement.dataset.theme==='dark'?'light':'dark';
+  applyTheme(mode);
+  try{localStorage.setItem('notes-color',mode)}catch{}
+});
+const search=byId('search'),clearButton=byId('clear');
+const tidy=s=>s.normalize('NFKC').toLowerCase().replace(/[\s-]/g,'');
+const groups=Array.from(document.querySelectorAll('.group'),el=>({
+  el,
+  count:el.querySelector('small'),
+  items:Array.from(el.querySelectorAll('li'),li=>({
+    li,terms:tidy([el.querySelector('h3 span').textContent,li.textContent,li.dataset.tags,el.id==='tools'?'':'Qwen3-30B-A3B vllm-gr Ascend 950DT NPU'].join(' '))
+  }))
+}));
+function update(){
+  const raw=search.value.trim();
+  const tokens=raw.split(/\s+/).map(tidy).filter(Boolean);
+  let total=0;
+  groups.forEach(({el,count,items})=>{
+    let visible=0;
+    for(const entry of items){
+      entry.li.hidden=!tokens.every(term=>entry.terms.includes(term));
+      if(!entry.li.hidden)visible++;
+    }
+    count.textContent=visible+' 项';
+    el.hidden=visible===0;
+    total+=visible;
+  });
+  const result=byId('matches');
+  result.textContent=raw&&total?'找到 '+total+' 个入口':'';
+  result.hidden=!result.textContent;
+  byId('quick').hidden=!!raw;
+  byId('empty').hidden=!!total;
+  clearButton.hidden=search.value.length===0;
+  byId('key').hidden=!clearButton.hidden;
+}
+function reset(){search.value='';update();search.focus()}
+search.addEventListener('input',update);
+clearButton.addEventListener('click',reset);
+byId('reset').addEventListener('click',reset);
+window.addEventListener('pageshow',update);
+document.addEventListener('keydown',event=>{
+  if(event.defaultPrevented||event.isComposing||event.altKey||event.metaKey||event.ctrlKey)return;
+  if(event.key==='/'&&event.target!==search){
+    event.preventDefault();search.focus();search.select();
+  }else if(event.target===search&&event.key==='Escape'){
+    event.preventDefault();if(search.value)reset();else search.blur();
+  }else if(event.target===search&&event.key==='Enter'&&search.value.trim()){
+    event.preventDefault();
+    document.querySelector('.group:not([hidden]) li:not([hidden]) a')?.click();
+  }
+});
+update();
+</script>
+</body>
+</html>
