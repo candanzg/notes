@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<meta name="description" content="用飞书用户身份查找群聊中 @我 或 @所有人 的消息，把 vllm-gr 的检视请求交给指定的本地 Codex 对话。通过一次真实的 PR 检视，了解如何去重、断点补查，并在原消息上更新表情。">
+<meta name="description" content="用飞书群聊提及触发本地 Codex 检视 vllm-gr PR。附 Windows 脚本、新机部署步骤和真实案例，介绍如何断点补查、按提交去重，以及排查 GitHub 限流和表情同步延迟。">
 <title>飞书里 @我，让 Codex 自动检视 PR · 工程手记</title>
 <style>
 :root {
@@ -229,7 +229,7 @@ footer a { text-decoration:none; white-space:nowrap }
   h3 { font-size:12pt; margin:13px 0 3px }
   section,section+section { margin:18px 0 0; padding-top:15px }
   #story { padding:0 }
-  #rules,#resume { break-before:page; padding-top:0; margin-top:0; border:none }
+  #rules,#feedback,#setup,#setup h3:last-of-type { break-before:page; padding-top:0; margin-top:0; border:none }
   article p+p,article p+ul { margin-top:7px }
   .replay,.codebox,.restart,details,table,.run-list,.note { margin:12px 0 }
   .replay { padding-block:10px 14px }
@@ -251,8 +251,12 @@ footer a { text-decoration:none; white-space:nowrap }
   summary { padding:6px 0; list-style:none }
   details[open] { padding-bottom:8px }
   .links { margin:10px 0 0 }
-  #resume,#run { font-size:10pt; line-height:1.55 }
-  #run { padding-top:11px; margin-top:14px }
+  #feedback,#resume,#setup,#run { font-size:10pt; line-height:1.55 }
+  #setup h3 { margin-top:10px }
+  #setup .codebox { padding:8px 12px; margin:9px 0 }
+  #setup .micro { display:none }
+  #feedback .codebox { padding:8px 12px; margin:9px 0 }
+  #feedback .codebox .micro { display:none }
   #run .small,.run,.run code,.restart figcaption,.links { font-size:9.3pt; line-height:1.5 }
   #run .codebox,.restart,details,.run-list { margin:9px 0 }
   #run .codebox { padding:9px 13px }
@@ -287,7 +291,7 @@ footer a { text-decoration:none; white-space:nowrap }
     笔记首页<span>工程手记 · 工作流自动化</span>
   </a>
   <div class="meta">
-    <time datetime="2026-12-27">2026.12.27</time>
+    <time datetime="2026-12-29" title="初稿发布于 2026 年 12 月 27 日">更新 2026.12.29</time>
     <button class="print js-only" type="button" aria-label="打印或存为 PDF" title="打印或存为 PDF">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M6 8V3h12v5M6 18H3V8h18v10h-3M6 14h12v7H6zM16 11h2"/></svg>
       <span>打印文章</span>
@@ -366,8 +370,10 @@ footer a { text-decoration:none; white-space:nowrap }
       <a href="#story" aria-current="location"><b>01</b>一次真实检视</a>
       <a href="#rules"><b>02</b>消息识别规则</a>
       <a href="#dispatch"><b>03</b>投递与回写</a>
-      <a href="#resume"><b>04</b>重启与去重</a>
-      <a href="#run"><b>05</b>本机使用指南</a>
+      <a href="#feedback"><b>04</b>表情同步排查</a>
+      <a href="#resume"><b>05</b>重启与去重</a>
+      <a href="#setup"><b>06</b>新机部署</a>
+      <a href="#run"><b>07</b>日常使用</a>
     </nav>
   </aside>
   <article>
@@ -425,28 +431,65 @@ footer a { text-decoration:none; white-space:nowrap }
       </div>
       <p>桌面对话依据个人 <code>AGENTS.md</code>，用 <code>candanzg</code> 账号发布英文评论。每条建议单独写在对应代码行，遇到多个提交时提醒作者合并成一个。没有建议时，只发一条 <code>/approve</code> 评论。</p>
       <h3>什么时候可以换成 ✅？</h3>
-      <p>确认入队后，脚本先在原消息上加 👌。随后，它只查 <code>candanzg</code> 在投递后发布的结果。GitHub 检视记录中的提交 ID 必须与投递时记录的 SHA 一致。普通评论没有提交 ID，因此脚本会核对评论全文是否只有 <code>/approve</code>，并确认 PR 的最新提交仍是原来的版本。</p>
-      <p>同一条消息里有多个 PR 时，全部核对成功才会加 ✅。脚本随后按保存的表情 ID 撤回自己加的 👌，保留手动添加的表情。只要有一个 PR 被跳过或投递状态不明，整条消息就不会被标为完成。</p>
+      <p>确认入队后，脚本先在原消息上加 👌，再查 <code>candanzg</code> 在投递后发布的检视结果。一条消息里有多个 PR 时，必须逐个核对成功。只要有一个 PR 被跳过或投递状态不明，整条消息就不会标为完成。</p>
+      <p>脚本先加 ✅，再按保存的表情 ID 撤回自己加的 👌，保留手动添加的表情。最后，它会<strong>重新读取原消息上的表情</strong>，确认 ✅ 已出现、脚本加的 👌 已撤回。若这一步失败，脚本会保留同步任务，不会重新发起检视。</p>
       <p class="note small"><strong>发布责任仍由本人承担。</strong> 这套脚本没有自动完成仓库要求的工具披露与人工核实。提交者需按<a href="https://github.com/vllm-project/vllm-gr/blob/main/docs/contributing/README.md#ai-usage-policy">项目贡献指南</a>说明使用的工具及其工作，核实技术结论和引用，交代已做与未做的验证。</p>
     </section>
 
+    <section id="feedback">
+      <h2><span class="section-no">04</span>GitHub 已有评论，飞书为什么还停在 👌？</h2>
+      <p>12 月 29 日，我发现 3 条飞书消息迟迟没有换成 ✅。它们涉及 4 个 PR，GitHub 上都能看到检视记录。我先查脚本能否读到这些记录，再对比投递和检视时的提交 ID，找到了两个原因。</p>
+      <h3>脚本还能查到 GitHub 吗？</h3>
+      <p>监听进程还在每分钟查飞书，但它向 GitHub 匿名查询检视结果时收到了 <code>403</code>，响应头里的 <code>X-RateLimit-Remaining</code> 已经是 <code>0</code>。这就解释了为什么我能在网页上看到评论，脚本却还在等。</p>
+      <p>现在脚本通过 Git 凭据管理器复用本机的 GitHub 登录。本次实测，认证请求的额度上限为 5,000 次。再遇到限流，脚本会根据 GitHub 返回的等待时长或额度恢复时间安排重试。登录失效时会保留任务，不会退回匿名查询。</p>
+      <h3>Codex 实际检视了哪个提交？</h3>
+      <p>脚本投递 PR #1276 时记下了 <code>aac4434157</code>，排队期间作者又推送了代码。Codex 打开的是 PR 链接，<a href="https://github.com/vllm-project/vllm-gr/pull/1276#pullrequestreview-6539476973">实际检视了新提交</a> <code>45f48b5d8f</code>。旧逻辑一直在等前一个版本的结果。即便同一条消息里的另一个 PR 已经核对成功，表情也没换。</p>
+      <p>现在运行 <code>python watch.py status</code>，就能看到版本变化。箭头左侧是投递时的提交，右侧是实际检视的提交。</p>
+      <div class="codebox">
+        <span class="micro">本机投递记录 · 摘录</span>
+        <pre><code>#1276  aac4434157 → 45f48b5d8f  已核对 GitHub 检视结果</code></pre>
+      </div>
+      <table aria-label="投递后如何核对每个 PR 的检视版本">
+        <thead><tr><th scope="col">投递后查到的结果</th><th scope="col">这个 PR 是否完成</th></tr></thead>
+        <tbody>
+          <tr><td>正式检视对应投递时的提交，或核对时的最新提交</td><td><span class="pass">已完成</span>，记录实际检视的提交</td></tr>
+          <tr><td>只检视了两者之间的某次提交</td><td>继续等待，不能据此确认最新提交已经检视</td></tr>
+          <tr><td>普通评论全文为 <code>/approve</code></td><td>评论没有提交 ID，只有当前提交仍与投递时一致才算完成</td></tr>
+        </tbody>
+      </table>
+      <p class="note"><strong>这次只补换了表情。</strong> 修复后，我逐条回读飞书，确认 3 条原消息都已换成 ✅。4 个 PR 没有重复投递，也没有因补换表情而新增检视评论。</p>
+    </section>
+
     <section id="resume">
-      <h2><span class="section-no">04</span>关机几个小时，重启从哪里查？</h2>
+      <h2><span class="section-no">05</span>关机几个小时，重启从哪里查？</h2>
       <p>首次持续监听从两小时前查起。脚本把请求和查询进度一起写进本地 SQLite 数据库，查询失败就保留上次进度。只要飞书账号、目标对话和群范围相同，重启就会接着查。</p>
       <figure class="restart" aria-label="重启补查示例。上次成功查到 10 点，12 点 30 分重启时，从 9 点 55 分开始补查。">
         <div class="times"><span><b>09:55</b>本轮查询起点</span><span><b>12:30</b>重新启动</span></div>
         <div class="interval"><span>重查 5 分钟</span><span>补查 10:00 至 12:30 的消息</span></div>
         <figcaption>假设上次成功查到 10:00，重启时会再往前查 5 分钟，给飞书建立搜索索引留出时间。图中时长未按比例绘制。</figcaption>
       </figure>
-      <p>脚本先按消息 ID 和 PR 编号去重，再按 <strong>PR 编号与提交 SHA</strong> 去重。即使两个人催同一个版本，本机也只投递一次。作者推送新提交后，还需重新 @我 或 @所有人 请求检视。</p>
+      <p>脚本先按消息 ID 和 PR 编号去重，再按 <strong>PR 编号与提交 SHA</strong> 去重。排队期间版本变了，脚本还会记下实际检视的提交，避免重复投递。后续有新提交需要检视时，再 @我 或 @所有人 即可。</p>
     </section>
 
-    <section id="run">
-      <h2><span class="section-no">05</span>在 Windows 上启动</h2>
-      <p>打开 Codex 桌面端，确认 <strong>PR Review/Repair</strong> 对话可用，再双击桌面的<strong>「飞书 PR 自动检视」</strong>。窗口每分钟显示提及条数、匹配条数和新增请求数。回查时已记录的请求不计入新增。按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 停止。</p>
+    <section id="setup">
+      <h2><span class="section-no">06</span>换一台 Windows 电脑，怎么部署？</h2>
+      <p><a href="https://github.com/candanzg/notes/tree/main/tools/feishu-pr-review"><strong>打开 GitHub 脚本目录 ↗</strong></a>。运行只需要 4 个 Python 文件和 2 个双击启动文件。目录里还附有离线测试和使用说明。对话 ID、登录凭据和监听记录都留在各自的电脑上。</p>
+      <h3>第一步，下载脚本并运行离线测试</h3>
+      <p>准备好 Python 3.10 或更高版本、Git for Windows（含 Git Credential Manager）、Node.js 和 Codex 桌面端。在 PowerShell 中执行以下命令。已有最新的 notes 仓库时，直接进入脚本目录执行最后一行。</p>
+      <div class="codebox">
+        <span class="micro">PowerShell · 只检出脚本目录</span>
+        <button type="button" class="copy js-only" aria-label="复制脚本下载和测试命令">复制</button>
+        <pre><code>git clone --depth 1 --filter=blob:none --sparse https://github.com/candanzg/notes.git
+git -C notes sparse-checkout set tools/feishu-pr-review
+Set-Location .\notes\tools\feishu-pr-review
+python -B -m unittest discover</code></pre>
+      </div>
+      <p class="small">Python 代码只用标准库。这一版有 30 项离线测试，覆盖消息识别、版本变化、表情重试、对话绑定和换机启动。测试不会向飞书或 GitHub 发送请求。</p>
+      <h3>第二步，在新电脑上登录</h3>
+      <p>运行 <code>git credential-manager github list</code>，确认本机已登录 <code>desktop.py</code> 中的 <code>REVIEWER</code> 账号。默认使用 <code>candanzg</code>。若列表中没有它，运行 <code>git credential-manager github login --username candanzg --browser</code>。脚本用这份登录查询 GitHub，发布评论仍由桌面对话负责。</p>
       <details>
-        <summary>在新电脑上准备运行环境</summary>
-        <p class="small">准备 Python 3.10 或更高版本、Node.js 和支持 <code>queue</code> 的 Codex 桌面端。将项目脚本放在同一目录，在 PowerShell 中进入该目录。已有飞书 CLI 和应用配置时，可跳过安装和初始化。</p>
+        <summary>展开飞书 CLI 安装和本人账号授权命令</summary>
+        <p class="small">使用接收群聊提及的本人账号。已有可用的飞书 CLI 和应用配置时，跳过安装和初始化。安装后若找不到命令，重新打开 PowerShell 并回到脚本目录。</p>
         <div class="codebox">
           <span class="micro">PowerShell · 飞书 CLI</span>
           <button type="button" class="copy js-only" aria-label="复制飞书 CLI 安装和授权命令">复制</button>
@@ -454,27 +497,48 @@ footer a { text-decoration:none; white-space:nowrap }
 lark-cli config init
 lark-cli auth login --scope "search:message im:message.group_msg:get_as_user im:chat:read im:message.reactions:read im:message.reactions:write_only"</code></pre>
         </div>
-        <p class="small">飞书应用需启用机器人能力并开通上述权限。用本人账号授权，将 <code>desktop.py</code> 中的 <code>THREAD</code> 设为本机目标对话的 UUID，核对个人规则及 GitHub 评论权限。可为 <code>start-watch.cmd</code> 创建桌面快捷方式。</p>
+        <p class="small">飞书应用需启用机器人能力，并开通群消息搜索、读取和表情读写权限。若租户要求审批，请联系管理员。</p>
       </details>
-      <h3>先预览，再决定是否发布</h3>
-      <p>在 <code>feishu-pr-review</code> 目录打开 PowerShell。以下命令只预览近两小时的提及和匹配编号。</p>
+      <h3>第三步，绑定对话并只读试跑</h3>
+      <p>登录 Codex 桌面端，打开或新建专用检视对话。确认工作区里有自己的 <code>AGENTS.md</code>，并已授权对应的 GitHub 账号。可以在目标对话里请 Codex 告诉你当前会话 UUID。</p>
       <div class="codebox">
-        <span class="micro">PowerShell · 只读预览</span>
-        <button type="button" class="copy js-only" aria-label="复制预览命令">复制</button>
-        <pre><code>python watch.py scan --hours 2</code></pre>
+        <span class="micro">PowerShell · 只保存本机绑定，不投递任务</span>
+        <button type="button" class="copy js-only" aria-label="复制绑定和只读检查命令">复制</button>
+        <pre><code>python watch.py setup
+python watch.py doctor
+python watch.py scan --hours 2</code></pre>
       </div>
+      <p>按 <code>setup</code> 提示粘贴 UUID 或 <code>codex://threads/</code> 对话链接。绑定保存在 <code>%LOCALAPPDATA%\FeishuGrReview\thread.txt</code>。<code>doctor</code> 检查桌面命令、飞书搜索和 GitHub 读取。请核对它显示的目标对话 ID。<code>scan</code> 预览近两小时的匹配情况，不推进监听进度。</p>
+      <p class="small">这三步都不会发起检视、发布评论或修改表情。它们也无法验证对话能否唤醒或评论能否发布。</p>
+      <h3>第四步，选择新机从何时开始监听</h3>
+      <p><strong>首次使用</strong>时，双击脚本目录中的 <code>start-watch.cmd</code>。脚本会回查最近两小时的群聊提及，随后每分钟查一次。符合规则的请求会实际投递。</p>
+      <p><strong>从旧机迁移</strong>时，先在旧机运行 <code>python watch.py status</code>，等投递和表情同步结束后按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 停止。两台电脑不共享去重记录。如果旧机已处理完近期请求，新机首次启动请改用下面的命令，只接启动后的新消息。</p>
+      <div class="codebox">
+        <span class="micro">PowerShell · 换机接续，会实际投递检视</span>
+        <button type="button" class="copy js-only" aria-label="复制从现在开始监听的命令">复制</button>
+        <pre><code>python watch.py watch --all-groups --from-now</code></pre>
+      </div>
+      <p class="small"><code>--from-now</code> 只对没有进度的新监听范围生效。请留意旧机停止到新机启动之间的消息。若要补查最近两小时，首次启动时去掉这个参数。</p>
+    </section>
+
+    <section id="run">
+      <h2><span class="section-no">07</span>每天怎么启动和查看进度？</h2>
+      <p>完成<a href="#setup">新机部署</a>后，为 <code>start-watch.cmd</code> 创建桌面快捷方式，命名为<strong>「飞书 PR 自动检视」</strong>。重启后打开 Codex 桌面端，确认目标对话可用，双击快捷方式即可。保持命令窗口打开，按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 停止。</p>
+      <p>窗口每分钟显示提及条数、匹配条数和新增请求数。回查时已记录的请求不计入新增。已有监听实例时，请勿重复启动。</p>
       <p><strong>下表前三种模式会实际投递检视任务，可能发布 GitHub 评论并更新飞书表情。</strong></p>
       <div class="run-list">
         <div class="run"><code>python watch.py trial</code><span>只处理就绪后的第一条匹配消息，同步表情后退出。</span></div>
         <div class="run"><code>python watch.py once --hours 2</code><span>查询近两小时的请求，等待这一批检视与表情同步完成后退出。</span></div>
         <div class="run"><code>python watch.py watch --all-groups</code><span>与桌面快捷方式相同，持续监听所有可搜索群。若只监听指定群，将 <code>--all-groups</code> 换成 <code>--chat-id oc_xxx</code>，填入实际群 ID。</span></div>
-        <div class="run"><code>python watch.py status</code><span>查看待办数量与最近 20 条投递记录。</span></div>
+        <div class="run"><code>python watch.py status</code><span>查看待办数量与最近 20 条投递记录。版本有变化时显示投递和检视两个提交 ID。</span></div>
       </div>
-      <p class="small"><strong>如果 👌 长时间没变化，</strong>先用 <code>status</code> 查记录，再打开指定对话核对是否已唤醒、是否正等待权限确认。GitHub 已有对应检视时，可以等下一轮表情同步。若投递状态不明，脚本会留待人工确认，避免重复发评论。</p>
+      <p class="small"><strong>如果 👌 长时间没变化，</strong>先用 <code>status</code> 查记录。GitHub 已有结果时，按<a href="#feedback">表情同步排查</a>核对限流提示和提交版本。没有结果时，打开指定对话，检查是否已唤醒、是否在等权限确认。投递状态不明时，脚本会留待人工确认。</p>
       <div class="links" aria-label="延伸阅读">
+        <a href="https://github.com/candanzg/notes/blob/main/tools/feishu-pr-review/README.md">脚本使用说明 ↗</a>
         <a href="https://github.com/larksuite/cli#installation--quick-start">飞书 CLI 安装指南 ↗</a>
         <a href="https://github.com/larksuite/cli/blob/main/skills/lark-im/references/lark-im-messages-search.md">群消息搜索 ↗</a>
         <a href="https://open.feishu.cn/document/server-docs/im-v1/message-reaction/create">飞书表情回复接口 ↗</a>
+        <a href="https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#handle-rate-limit-errors-appropriately">GitHub API 限流处理 ↗</a>
       </div>
     </section>
   </article>
