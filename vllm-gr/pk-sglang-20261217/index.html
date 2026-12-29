@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>vLLM-GR 与 SGLang 离线延迟对比 · OneRec-1.7B · H20</title>
+<meta name="description" content="从 64 个场景的离线延迟对比，到 22 次跨片归并的定位、词表投影策略改动和 14 个场景的同卡复测。可按形状查看时延和候选差异。">
+<link rel="stylesheet" href="pk.css">
+</head><body>
+<div class="pk-mast"><div><a class="pk-home" href="../../index.html"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 3 2 10l7 7M2 10h16"/></svg> 笔记首页</a><span class="pk-label">OneRec <i>/</i> H20</span><div role="navigation" aria-label="专题导航"><a href="index.html" aria-current="page">专题概览</a><a href="benchmark.html">首轮对比</a><a href="profile.html">瓶颈分析</a><a href="optimization.html">优化方案</a><a href="retest.html">同卡复测</a></div></div></div>
+
+<main class="paper">
+<div class="cover">
+<div class="inside spread">
+<div class="intro">
+<div class="rubric">OneRec-1.7B <i></i> H20-3e 单卡 <i></i> 2026.12.17 – 12.24</div>
+<h1>vLLM-GR 与 SGLang<br>离线延迟对比</h1>
+<p>首轮 64 个场景中，vLLM-GR 默认 i64 的平均延迟有 50 组低于 SGLang。其余 14 组中，<b>13 组的 Beam 宽度为 1,024</b>。我们从这些宽 Beam 请求入手，追踪两轮解码的选词开销。</p>
+<div class="tallies">
+<div><small>复测均值更低</small><strong>13 <span>/ 14</span></strong></div>
+<div><small>复测 P50 更低</small><strong>11 <span>/ 14</span></strong></div>
+<div><small>复测 P99 更低</small><strong>14 <span>/ 14</span></strong></div>
+</div>
+<p class="fine">主表只统计首轮 SGLang 领先 i64 的 14 组，比较 GR 自动策略与同卡 SGLang。另有 4 组配对数据单列。</p>
+</div>
+<div class="map">
+<div class="pair"><h2>首轮均值更低的一方</h2><div class="legend"><span class="gr">GR i64</span><span class="sg">SGLang</span></div></div>
+<div class="matrix" id="matrix" role="group" aria-label="选择首轮测试场景"><span class="cap">B / Beam</span><b class="band">未命中 · miss</b><b class="band">命中 · hit</b>
+<span></span>
+<span class="len">1024</span>
+<span class="len">4096</span>
+<span class="len">8192</span>
+<span class="len">10240</span>
+<span class="len">1024</span>
+<span class="len">4096</span>
+<span class="len">8192</span>
+<span class="len">10240</span>
+<span class="rowkey"><b>B1</b>128</span>
+<button type="button" data-case="1/1024/128/miss" class="gr" aria-label="B1，Beam 128，输入 1024，miss。GR 39.36 ms，SGLang 42.37 ms" title="B1，Beam 128，输入 1024，miss。GR 39.36 ms，SGLang 42.37 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/4096/128/miss" class="gr" aria-label="B1，Beam 128，输入 4096，miss。GR 120.67 ms，SGLang 133.19 ms" title="B1，Beam 128，输入 4096，miss。GR 120.67 ms，SGLang 133.19 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/8192/128/miss" class="gr" aria-label="B1，Beam 128，输入 8192，miss。GR 253.15 ms，SGLang 281.75 ms" title="B1，Beam 128，输入 8192，miss。GR 253.15 ms，SGLang 281.75 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/10240/128/miss" class="gr" aria-label="B1，Beam 128，输入 10240，miss。GR 329.99 ms，SGLang 404.60 ms" title="B1，Beam 128，输入 10240，miss。GR 329.99 ms，SGLang 404.60 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/1024/128/hit" class="gr" aria-label="B1，Beam 128，输入 1024，hit。GR 22.30 ms，SGLang 34.51 ms" title="B1，Beam 128，输入 1024，hit。GR 22.30 ms，SGLang 34.51 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/4096/128/hit" class="gr" aria-label="B1，Beam 128，输入 4096，hit。GR 24.08 ms，SGLang 42.91 ms" title="B1，Beam 128，输入 4096，hit。GR 24.08 ms，SGLang 42.91 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/8192/128/hit" class="gr" aria-label="B1，Beam 128，输入 8192，hit。GR 28.65 ms，SGLang 53.72 ms" title="B1，Beam 128，输入 8192，hit。GR 28.65 ms，SGLang 53.72 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/10240/128/hit" class="gr" aria-label="B1，Beam 128，输入 10240，hit。GR 30.97 ms，SGLang 59.46 ms" title="B1，Beam 128，输入 10240，hit。GR 30.97 ms，SGLang 59.46 ms" aria-pressed="false">GR</button>
+<span class="rowkey"><b></b>256</span>
+<button type="button" data-case="1/1024/256/miss" class="gr" aria-label="B1，Beam 256，输入 1024，miss。GR 48.20 ms，SGLang 50.01 ms" title="B1，Beam 256，输入 1024，miss。GR 48.20 ms，SGLang 50.01 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/4096/256/miss" class="gr" aria-label="B1，Beam 256，输入 4096，miss。GR 133.12 ms，SGLang 141.66 ms" title="B1，Beam 256，输入 4096，miss。GR 133.12 ms，SGLang 141.66 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/8192/256/miss" class="gr" aria-label="B1，Beam 256，输入 8192，miss。GR 267.95 ms，SGLang 290.93 ms" title="B1，Beam 256，输入 8192，miss。GR 267.95 ms，SGLang 290.93 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/10240/256/miss" class="gr" aria-label="B1，Beam 256，输入 10240，miss。GR 343.50 ms，SGLang 411.50 ms" title="B1，Beam 256，输入 10240，miss。GR 343.50 ms，SGLang 411.50 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/1024/256/hit" class="gr" aria-label="B1，Beam 256，输入 1024，hit。GR 31.04 ms，SGLang 43.15 ms" title="B1，Beam 256，输入 1024，hit。GR 31.04 ms，SGLang 43.15 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/4096/256/hit" class="gr" aria-label="B1，Beam 256，输入 4096，hit。GR 35.69 ms，SGLang 51.15 ms" title="B1，Beam 256，输入 4096，hit。GR 35.69 ms，SGLang 51.15 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/8192/256/hit" class="gr" aria-label="B1，Beam 256，输入 8192，hit。GR 41.51 ms，SGLang 62.18 ms" title="B1，Beam 256，输入 8192，hit。GR 41.51 ms，SGLang 62.18 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/10240/256/hit" class="gr" aria-label="B1，Beam 256，输入 10240，hit。GR 44.51 ms，SGLang 66.63 ms" title="B1，Beam 256，输入 10240，hit。GR 44.51 ms，SGLang 66.63 ms" aria-pressed="false">GR</button>
+<span class="rowkey"><b></b>512</span>
+<button type="button" data-case="1/1024/512/miss" class="gr" aria-label="B1，Beam 512，输入 1024，miss。GR 64.09 ms，SGLang 65.62 ms" title="B1，Beam 512，输入 1024，miss。GR 64.09 ms，SGLang 65.62 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/4096/512/miss" class="gr" aria-label="B1，Beam 512，输入 4096，miss。GR 150.93 ms，SGLang 157.12 ms" title="B1，Beam 512，输入 4096，miss。GR 150.93 ms，SGLang 157.12 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/8192/512/miss" class="gr" aria-label="B1，Beam 512，输入 8192，miss。GR 288.45 ms，SGLang 305.93 ms" title="B1，Beam 512，输入 8192，miss。GR 288.45 ms，SGLang 305.93 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/10240/512/miss" class="gr" aria-label="B1，Beam 512，输入 10240，miss。GR 365.20 ms，SGLang 426.79 ms" title="B1，Beam 512，输入 10240，miss。GR 365.20 ms，SGLang 426.79 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/1024/512/hit" class="gr" aria-label="B1，Beam 512，输入 1024，hit。GR 46.89 ms，SGLang 58.32 ms" title="B1，Beam 512，输入 1024，hit。GR 46.89 ms，SGLang 58.32 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/4096/512/hit" class="gr" aria-label="B1，Beam 512，输入 4096，hit。GR 53.49 ms，SGLang 66.10 ms" title="B1，Beam 512，输入 4096，hit。GR 53.49 ms，SGLang 66.10 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/8192/512/hit" class="gr" aria-label="B1，Beam 512，输入 8192，hit。GR 61.97 ms，SGLang 77.35 ms" title="B1，Beam 512，输入 8192，hit。GR 61.97 ms，SGLang 77.35 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/10240/512/hit" class="gr" aria-label="B1，Beam 512，输入 10240，hit。GR 66.46 ms，SGLang 82.38 ms" title="B1，Beam 512，输入 10240，hit。GR 66.46 ms，SGLang 82.38 ms" aria-pressed="false">GR</button>
+<span class="rowkey"><b></b>1024</span>
+<button type="button" data-case="1/1024/1024/miss" class="sg" aria-label="B1，Beam 1024，输入 1024，miss。GR 133.22 ms，SGLang 101.37 ms" title="B1，Beam 1024，输入 1024，miss。GR 133.22 ms，SGLang 101.37 ms" aria-pressed="false">SG</button>
+<button type="button" data-case="1/4096/1024/miss" class="sg" aria-label="B1，Beam 1024，输入 4096，miss。GR 222.96 ms，SGLang 200.90 ms" title="B1，Beam 1024，输入 4096，miss。GR 222.96 ms，SGLang 200.90 ms" aria-pressed="false">SG</button>
+<button type="button" data-case="1/8192/1024/miss" class="sg" aria-label="B1，Beam 1024，输入 8192，miss。GR 367.52 ms，SGLang 360.29 ms" title="B1，Beam 1024，输入 8192，miss。GR 367.52 ms，SGLang 360.29 ms" aria-pressed="false">SG</button>
+<button type="button" data-case="1/10240/1024/miss" class="gr" aria-label="B1，Beam 1024，输入 10240，miss。GR 448.51 ms，SGLang 486.89 ms" title="B1，Beam 1024，输入 10240，miss。GR 448.51 ms，SGLang 486.89 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="1/1024/1024/hit" class="sg" aria-label="B1，Beam 1024，输入 1024，hit。GR 115.87 ms，SGLang 96.26 ms" title="B1，Beam 1024，输入 1024，hit。GR 115.87 ms，SGLang 96.26 ms" aria-pressed="false">SG</button>
+<button type="button" data-case="1/4096/1024/hit" class="sg" aria-label="B1，Beam 1024，输入 4096，hit。GR 125.58 ms，SGLang 112.45 ms" title="B1，Beam 1024，输入 4096，hit。GR 125.58 ms，SGLang 112.45 ms" aria-pressed="false">SG</button>
+<button type="button" data-case="1/8192/1024/hit" class="sg" aria-label="B1，Beam 1024，输入 8192，hit。GR 142.36 ms，SGLang 133.66 ms" title="B1，Beam 1024，输入 8192，hit。GR 142.36 ms，SGLang 133.66 ms" aria-pressed="false">SG</button>
+<button type="button" data-case="1/10240/1024/hit" class="sg" aria-label="B1，Beam 1024，输入 10240，hit。GR 150.68 ms，SGLang 143.33 ms" title="B1，Beam 1024，输入 10240，hit。GR 150.68 ms，SGLang 143.33 ms" aria-pressed="false">SG</button>
+<span class="rowkey"><b>B4</b>128</span>
+<button type="button" data-case="4/1024/128/miss" class="gr" aria-label="B4，Beam 128，输入 1024，miss。GR 134.42 ms，SGLang 152.41 ms" title="B4，Beam 128，输入 1024，miss。GR 134.42 ms，SGLang 152.41 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/4096/128/miss" class="gr" aria-label="B4，Beam 128，输入 4096，miss。GR 455.28 ms，SGLang 499.20 ms" title="B4，Beam 128，输入 4096，miss。GR 455.28 ms，SGLang 499.20 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/8192/128/miss" class="gr" aria-label="B4，Beam 128，输入 8192，miss。GR 974.84 ms，SGLang 1063.31 ms" title="B4，Beam 128，输入 8192，miss。GR 974.84 ms，SGLang 1063.31 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/10240/128/miss" class="gr" aria-label="B4，Beam 128，输入 10240，miss。GR 1274.13 ms，SGLang 1541.44 ms" title="B4，Beam 128，输入 10240，miss。GR 1274.13 ms，SGLang 1541.44 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/1024/128/hit" class="gr" aria-label="B4，Beam 128，输入 1024，hit。GR 48.33 ms，SGLang 107.38 ms" title="B4，Beam 128，输入 1024，hit。GR 48.33 ms，SGLang 107.38 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/4096/128/hit" class="gr" aria-label="B4，Beam 128，输入 4096，hit。GR 57.91 ms，SGLang 125.37 ms" title="B4，Beam 128，输入 4096，hit。GR 57.91 ms，SGLang 125.37 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/8192/128/hit" class="gr" aria-label="B4，Beam 128，输入 8192，hit。GR 70.53 ms，SGLang 146.65 ms" title="B4，Beam 128，输入 8192，hit。GR 70.53 ms，SGLang 146.65 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/10240/128/hit" class="gr" aria-label="B4，Beam 128，输入 10240，hit。GR 76.59 ms，SGLang 157.88 ms" title="B4，Beam 128，输入 10240，hit。GR 76.59 ms，SGLang 157.88 ms" aria-pressed="false">GR</button>
+<span class="rowkey"><b></b>256</span>
+<button type="button" data-case="4/1024/256/miss" class="gr" aria-label="B4，Beam 256，输入 1024，miss。GR 173.20 ms，SGLang 187.18 ms" title="B4，Beam 256，输入 1024，miss。GR 173.20 ms，SGLang 187.18 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/4096/256/miss" class="gr" aria-label="B4，Beam 256，输入 4096，miss。GR 501.84 ms，SGLang 544.67 ms" title="B4，Beam 256，输入 4096，miss。GR 501.84 ms，SGLang 544.67 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/8192/256/miss" class="gr" aria-label="B4，Beam 256，输入 8192，miss。GR 1030.17 ms，SGLang 1121.29 ms" title="B4，Beam 256，输入 8192，miss。GR 1030.17 ms，SGLang 1121.29 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/10240/256/miss" class="gr" aria-label="B4，Beam 256，输入 10240，miss。GR 1333.39 ms，SGLang 1602.81 ms" title="B4，Beam 256，输入 10240，miss。GR 1333.39 ms，SGLang 1602.81 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/1024/256/hit" class="gr" aria-label="B4，Beam 256，输入 1024，hit。GR 86.92 ms，SGLang 140.93 ms" title="B4，Beam 256，输入 1024，hit。GR 86.92 ms，SGLang 140.93 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/4096/256/hit" class="gr" aria-label="B4，Beam 256，输入 4096，hit。GR 101.12 ms，SGLang 164.63 ms" title="B4，Beam 256，输入 4096，hit。GR 101.12 ms，SGLang 164.63 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/8192/256/hit" class="gr" aria-label="B4，Beam 256，输入 8192，hit。GR 121.86 ms，SGLang 195.50 ms" title="B4，Beam 256，输入 8192，hit。GR 121.86 ms，SGLang 195.50 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/10240/256/hit" class="gr" aria-label="B4，Beam 256，输入 10240，hit。GR 132.07 ms，SGLang 212.92 ms" title="B4，Beam 256，输入 10240，hit。GR 132.07 ms，SGLang 212.92 ms" aria-pressed="false">GR</button>
+<span class="rowkey"><b></b>512</span>
+<button type="button" data-case="4/1024/512/miss" class="sg" aria-label="B4，Beam 512，输入 1024，miss。GR 253.83 ms，SGLang 252.33 ms" title="B4，Beam 512，输入 1024，miss。GR 253.83 ms，SGLang 252.33 ms" aria-pressed="false">SG</button>
+<button type="button" data-case="4/4096/512/miss" class="gr" aria-label="B4，Beam 512，输入 4096，miss。GR 592.33 ms，SGLang 614.53 ms" title="B4，Beam 512，输入 4096，miss。GR 592.33 ms，SGLang 614.53 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/8192/512/miss" class="gr" aria-label="B4，Beam 512，输入 8192，miss。GR 1136.09 ms，SGLang 1197.91 ms" title="B4，Beam 512，输入 8192，miss。GR 1136.09 ms，SGLang 1197.91 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/10240/512/miss" class="gr" aria-label="B4，Beam 512，输入 10240，miss。GR 1442.83 ms，SGLang 1685.88 ms" title="B4，Beam 512，输入 10240，miss。GR 1442.83 ms，SGLang 1685.88 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/1024/512/hit" class="gr" aria-label="B4，Beam 512，输入 1024，hit。GR 167.74 ms，SGLang 203.63 ms" title="B4，Beam 512，输入 1024，hit。GR 167.74 ms，SGLang 203.63 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/4096/512/hit" class="gr" aria-label="B4，Beam 512，输入 4096，hit。GR 192.26 ms，SGLang 235.35 ms" title="B4，Beam 512，输入 4096，hit。GR 192.26 ms，SGLang 235.35 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/8192/512/hit" class="gr" aria-label="B4，Beam 512，输入 8192，hit。GR 228.82 ms，SGLang 278.31 ms" title="B4，Beam 512，输入 8192，hit。GR 228.82 ms，SGLang 278.31 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/10240/512/hit" class="gr" aria-label="B4，Beam 512，输入 10240，hit。GR 246.91 ms，SGLang 303.17 ms" title="B4，Beam 512，输入 10240，hit。GR 246.91 ms，SGLang 303.17 ms" aria-pressed="false">GR</button>
+<span class="rowkey"><b></b>1024</span>
+<button type="button" data-case="4/1024/1024/miss" class="sg" aria-label="B4，Beam 1024，输入 1024，miss。GR 510.22 ms，SGLang 412.67 ms" title="B4，Beam 1024，输入 1024，miss。GR 510.22 ms，SGLang 412.67 ms" aria-pressed="false">SG</button>
+<button type="button" data-case="4/4096/1024/miss" class="sg" aria-label="B4，Beam 1024，输入 4096，miss。GR 854.92 ms，SGLang 797.75 ms" title="B4，Beam 1024，输入 4096，miss。GR 854.92 ms，SGLang 797.75 ms" aria-pressed="true">SG</button>
+<button type="button" data-case="4/8192/1024/miss" class="gr" aria-label="B4，Beam 1024，输入 8192，miss。GR 1418.75 ms，SGLang 1419.93 ms" title="B4，Beam 1024，输入 8192，miss。GR 1418.75 ms，SGLang 1419.93 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/10240/1024/miss" class="gr" aria-label="B4，Beam 1024，输入 10240，miss。GR 1734.94 ms，SGLang 1913.81 ms" title="B4，Beam 1024，输入 10240，miss。GR 1734.94 ms，SGLang 1913.81 ms" aria-pressed="false">GR</button>
+<button type="button" data-case="4/1024/1024/hit" class="sg" aria-label="B4，Beam 1024，输入 1024，hit。GR 425.23 ms，SGLang 339.48 ms" title="B4，Beam 1024，输入 1024，hit。GR 425.23 ms，SGLang 339.48 ms" aria-pressed="false">SG</button>
+<button type="button" data-case="4/4096/1024/hit" class="sg" aria-label="B4，Beam 1024，输入 4096，hit。GR 457.68 ms，SGLang 394.74 ms" title="B4，Beam 1024，输入 4096，hit。GR 457.68 ms，SGLang 394.74 ms" aria-pressed="false">SG</button>
+<button type="button" data-case="4/8192/1024/hit" class="sg" aria-label="B4，Beam 1024，输入 8192，hit。GR 517.93 ms，SGLang 471.87 ms" title="B4，Beam 1024，输入 8192，hit。GR 517.93 ms，SGLang 471.87 ms" aria-pressed="false">SG</button>
+<button type="button" data-case="4/10240/1024/hit" class="sg" aria-label="B4，Beam 1024，输入 10240，hit。GR 547.51 ms，SGLang 522.27 ms" title="B4，Beam 1024，输入 10240，hit。GR 547.51 ms，SGLang 522.27 ms" aria-pressed="false">SG</button></div>
+<div class="selection" aria-live="polite"><div><b id="case">B4 · 4,096 tokens · Beam 1,024 · miss</b><small id="means">GR 854.92 ms　SG 797.75 ms</small></div><a id="inspect" href="#case-detail">查看数据 ↓</a></div>
+<p class="tiny">横轴为输入长度，单位为 token。点选方格切换下方对比。</p>
+</div>
+</div>
+</div>
+<div class="inside">
+<div class="paths">
+<a href="benchmark.html"><small>01　首轮对比</small><b>64 个场景，7 种配置</b><span>筛选 Top-K 策略和实测延迟</span></a>
+<a href="profile.html"><small>02　瓶颈分析</small><b>22 次归并花了多久？</b><span>从 GPU 时间线看选词和更新</span></a>
+<a href="optimization.html"><small>03　优化方案</small><b>从 11 片到整张词表</b><span>对照投影开销与 KV 容量</span></a>
+<a href="retest.html"><small>04　同卡复测</small><b>14 组逐批对照</b><span>查看分位数、慢批和候选差异</span></a>
+</div>
+<section class="chapter" id="case-detail">
+<div class="eyebrow">场景对照</div>
+<div class="pair"><h2 id="case-name">Batch 4 · 输入 4,096 · Beam 1,024</h2>
+<div class="switches"><div id="cache" class="seg" role="group" aria-label="缓存状态"><button data-key="miss" aria-pressed="true">未命中</button><button data-key="hit" aria-pressed="false">命中</button></div>
+<div id="metric" class="seg" role="group" aria-label="统计指标"><button data-key="mean" aria-pressed="true">均值</button><button data-key="p50" aria-pressed="false">P50</button><button data-key="p99" aria-pressed="false">P99</button></div></div></div>
+<div class="chartgrid">
+<div class="box"><div class="pair"><h3>首轮 · PR #1124</h3><a id="open-old" href="benchmark.html?case=4/4096/1024/miss#cases">对比 7 种配置 ↗</a></div>
+<div id="old-bars"><div class="bar"><span>GR i64</span><div><i class="gr" style="width:99.288%"></i></div><b>854.92</b></div><div class="bar"><span>SGLang</span><div><i class="sg" style="width:92.648%"></i></div><b>797.75</b></div></div><p id="old-note">该规格在首轮的平均延迟相差 57.17 ms。</p></div>
+<div class="box"><div class="pair"><h3 id="test-title">复测 · PR #1317</h3><a id="open-new" href="retest.html?case=4/4096/1024/miss#detail">查看逐批曲线 ↗</a></div>
+<div id="new-bars"><div class="bar"><span>GR 128 MiB</span><div><i class="ref" style="width:100.000%"></i></div><b>861.05</b></div><div class="bar"><span>GR 自动</span><div><i class="gr" style="width:88.677%"></i></div><b>763.56</b></div><div class="bar"><span>SGLang</span><div><i class="sg" style="width:90.679%"></i></div><b>780.79</b></div></div><p id="new-note">自动组比同版本 128 MiB 基线低 11.32%，比同卡 SGLang 低 2.21%。</p></div>
+</div>
+<p class="fine">横轴从零开始，单位 ms，条形越短越好。两轮的 vLLM 版本和测量环境不同。衡量优化收益时，请看复测中同一提交、同一张卡上的两种 GR 策略。</p>
+</section>
+<section class="chapter">
+<div class="eyebrow">从现象到改动</div>
+<h2>模型前向更快，为什么总时间更长？</h2>
+<div class="story">
+<div><p>固定 Batch 4、输入 4,096、Beam 1,024、前缀未命中。无栈采样显示，GR 的预填充与解码前向合计少用 <b>32.34 ms</b>，选词与状态更新却多用 <b>134.41 ms</b>。</p>
+<p>GR 每轮把词表分为 11 片，处理每一片都要更新候选。两轮共调用 22 次归并内核，累计 <b>133.46 ms</b>。复测把 i64 选择器保持不变，允许在显存预算内一次投影全部词表。相同规格的 miss 均值从 861.05 ms 降到 763.56 ms。</p>
+<a class="more" href="profile.html#merges">按词表片查看归并时间 →</a></div>
+<figure class="box"><figcaption>各阶段 GPU 累计耗时 <small>无栈采样 · ms</small></figcaption>
+<div class="legend"><span class="gr">vLLM-GR</span><span class="sg">SGLang</span></div>
+<div class="phase"><small>预填充与首轮选词</small><div class="bar"><span></span><div><i class="gr" style="width:93.264%"></i></div><b>410.36</b></div><div class="bar"><span></span><div><i class="sg" style="width:97.806%"></i></div><b>430.34</b></div></div><div class="phase"><small>解码前向与投影</small><div class="bar"><span></span><div><i class="gr" style="width:64.354%"></i></div><b>283.16</b></div><div class="bar"><span></span><div><i class="sg" style="width:67.162%"></i></div><b>295.51</b></div></div><div class="phase"><small>解码选词与状态更新</small><div class="bar"><span></span><div><i class="gr" style="width:35.496%"></i></div><b>156.18</b></div><div class="bar"><span></span><div><i class="sg" style="width:4.949%"></i></div><b>21.77</b></div></div>
+<p class="fine">同规格 3 批均值。不同流可能重叠，图中分项不能直接相加作为接口时延。</p></figure>
+</div>
+</section>
+<section class="chapter">
+<div class="eyebrow">复测边界</div>
+<h2>均值、典型请求和尾延迟要分开看</h2>
+<div class="facts">
+<div><h3>仍有一组均值落后</h3><p><a href="retest.html?case=1/1024/1024/miss#detail">B1 · 输入 1,024 · Beam 1,024 · miss</a> 中，GR 自动均值 108.52 ms，SGLang 为 103.64 ms。GR 仅有 12 / 1,000 批更快，P99 则为 109.45 ms，低于 SGLang 的 354.49 ms。</p></div>
+<div><h3>两组均值领先，P50 仍落后</h3><p>在 Beam 1,024 的 miss 下，<a href="retest.html?case=1/4096/1024/miss#detail">B1 · 输入 4,096</a> 和 <a href="retest.html?case=4/1024/1024/miss#detail">B4 · 输入 1,024</a> 的均值降幅分别为 0.46% 和 1.00%。逐批配对，GR 分别只有 17 / 1,000 批、25 / 250 批更快。</p></div>
+<div><h3>Top-1 一致，排名仍有变化</h3><p>在两种 GR 策略的 14,000 对合成请求中，Top-1 和 Top-100 集合均相同。511 对出现名次变化，1 对在第 1,024 名发生候选替换。核对范围不含 SGLang，也不能替代真实数据的 Recall 评估。</p></div>
+</div>
+</section>
+<section class="chapter" id="method">
+<div class="eyebrow">测量口径与数据</div>
+<h2>如何复核这组对比</h2>
+<dl class="notes">
+<dt>输入与输出</dt><dd>OneRec-1.7B BF16，固定种子合成输入，无约束 Beam Search，固定输出 3 个 token。Batch 1 / 4，输入 1,024 / 4,096 / 8,192 / 10,240，Beam 128 / 256 / 512 / 1,024，前缀 miss / hit。命中时每条复用输入长度减 64 个 token，额外预置不计时。</dd>
+<dt>同步计时</dt><dd>每配置每场景预热 10 批，再测 1,000 条请求。Batch 4 为 250 批，同批请求共享整批时延。百分位按请求线性插值。计入离线接口返回，排除启动、造数、校验与排队。正式测试关闭 profiler，图配置为 Prefill 关闭、Decode 开启。</dd>
+<dt>版本与对照</dt><dd>首轮 GR 基于 vLLM 0.34.0，原版 22700435 与 <a href="https://github.com/vllm-project/vllm-gr/pull/1124">PR #1124</a> 快照 3b7cc1e1 分卡测量。复测使用 vLLM 0.36.0rc0 与 <a href="https://github.com/vllm-project/vllm-gr/pull/1317">PR #1317</a> 快照 fbc11825。SGLang 两轮均为 e1eea10b。结果仅对应所列版本。</dd>
+<dt>复测取样</dt><dd>14 组由先前完成的 2 组与补测的 12 组合并。各规格依次运行 GR 128 MiB、GR 自动、SGLang，单次测量，保留所有有效慢批。额外 4 组配对结果在复测页单列，CSV 中以 companion_4 标记。小幅差异仍可能受运行顺序与负载影响。</dd>
+</dl>
+<div class="downloads"><a download href="data/benchmark.csv">首轮 448 组统计</a><a download href="data/miss_breakdown.csv">分阶段耗时</a><a download href="data/retest.csv">复测与额外配对</a><a download href="data/candidates.csv">候选核对</a><a href="https://github.com/vllm-project/vllm-gr/issues/1315">阅读 RFC #1315 ↗</a></div>
+</section>
+</div>
+</main>
+<script>
+const values={"1/1024/128/miss":{"mean":[39.361838,42.369097],"p50":[39.305376,41.984514],"p99":[39.730815,42.615182]},"1/1024/128/hit":{"mean":[22.295934,34.511004],"p50":[22.166152,34.480376],"p99":[22.859471,35.381224]},"1/1024/256/miss":{"mean":[48.202676,50.013074],"p50":[48.181772,49.928995],"p99":[48.750616,50.63152]},"1/1024/256/hit":{"mean":[31.04478,43.14782],"p50":[30.95301,42.682398],"p99":[32.150425,43.891667]},"1/1024/512/miss":{"mean":[64.090981,65.615065],"p50":[64.076388,64.779704],"p99":[64.550022,65.66661]},"1/1024/512/hit":{"mean":[46.890917,58.317975],"p50":[46.854835,57.776627],"p99":[47.840867,58.649589]},"1/1024/1024/miss":{"mean":[133.218378,101.365085,133.705125,108.515133,103.640369],"extra":false,"p50":[132.739456,100.070823,133.247265,108.499648,99.927121],"p99":[144.087254,101.554284,143.803061,109.451242,354.487597]},"1/1024/1024/hit":{"mean":[115.865526,96.255242,116.177822,90.992316,96.226342],"extra":false,"p50":[115.334211,93.716712,115.660257,90.949705,92.966647],"p99":[126.985925,96.514401,126.468335,92.349554,342.188791]},"1/4096/128/miss":{"mean":[120.66873,133.193268],"p50":[120.665006,133.172802],"p99":[121.261123,133.813975]},"1/4096/128/hit":{"mean":[24.077573,42.907652],"p50":[24.030603,42.838294],"p99":[25.3173,43.602043]},"1/4096/256/miss":{"mean":[133.118733,141.65554],"p50":[133.096324,141.561711],"p99":[133.796658,142.3607]},"1/4096/256/hit":{"mean":[35.692925,51.154728],"p50":[35.623626,50.759887],"p99":[36.723257,51.636453]},"1/4096/512/miss":{"mean":[150.928775,157.117092],"p50":[150.765043,156.15949],"p99":[151.853235,157.009414]},"1/4096/512/hit":{"mean":[53.485398,66.097744],"p50":[53.341074,65.543537],"p99":[54.803741,66.293032]},"1/4096/1024/miss":{"mean":[222.956322,200.901775,224.969377,202.480749,203.411943],"extra":false,"p50":[222.471162,199.479109,224.553431,202.475021,199.748848],"p99":[233.571106,201.430287,235.3591,203.481864,466.433267]},"1/4096/1024/hit":{"mean":[125.576831,112.446196,126.616066,104.043427,112.327901],"extra":false,"p50":[125.180364,109.581563,126.197701,103.964039,108.724115],"p99":[135.931969,115.953332,136.76118,105.825257,371.615602]},"1/8192/128/miss":{"mean":[253.145549,281.745511],"p50":[253.124624,281.639189],"p99":[253.898741,282.365267]},"1/8192/128/hit":{"mean":[28.651993,53.719205],"p50":[28.583747,53.682146],"p99":[30.007825,54.320604]},"1/8192/256/miss":{"mean":[267.951313,290.932295],"p50":[267.916766,290.905448],"p99":[268.687354,291.882489]},"1/8192/256/hit":{"mean":[41.51315,62.182019],"p50":[41.427873,61.407184],"p99":[42.978622,62.777279]},"1/8192/512/miss":{"mean":[288.449318,305.93044],"p50":[288.427457,305.436411],"p99":[289.159552,307.058404]},"1/8192/512/hit":{"mean":[61.970204,77.353391],"p50":[61.909081,76.181749],"p99":[63.592276,77.768743]},"1/8192/1024/miss":{"mean":[367.518721,360.294198,369.077006,346.607062,360.683524],"extra":false,"p50":[367.23398,358.858586,368.706434,347.09003,356.417923],"p99":[373.956692,361.206683,376.193832,348.203291,620.33375]},"1/8192/1024/hit":{"mean":[142.364577,133.660445,142.847185,120.10527,132.373328],"extra":false,"p50":[142.110138,130.386498,142.57246,120.105918,128.948894],"p99":[148.736538,353.773225,149.303746,121.35066,381.47658]},"1/10240/128/miss":{"mean":[329.992424,404.604918],"p50":[329.972414,404.915156],"p99":[330.773391,406.11596]},"1/10240/128/hit":{"mean":[30.968537,59.460611],"p50":[30.899052,59.319762],"p99":[32.460831,60.543903]},"1/10240/256/miss":{"mean":[343.498043,411.496031],"p50":[343.464973,411.396871],"p99":[344.284839,414.361468]},"1/10240/256/hit":{"mean":[44.51251,66.631285],"p50":[44.429082,66.488541],"p99":[46.054582,67.833722]},"1/10240/512/miss":{"mean":[365.197047,426.785267],"p50":[365.158689,426.031922],"p99":[366.071314,427.545069]},"1/10240/512/hit":{"mean":[66.455419,82.381878],"p50":[66.397755,81.484069],"p99":[67.588819,84.055762]},"1/10240/1024/miss":{"mean":[448.511063,486.885258,451.617915,429.301425,488.30273],"extra":true,"p50":[448.333936,485.437706,451.411721,429.298699,484.538961],"p99":[454.637127,487.484837,457.272201,430.417893,753.06208]},"1/10240/1024/hit":{"mean":[150.677307,143.333677,151.448824,129.024549,143.536111],"extra":false,"p50":[150.499373,140.911139,151.243009,128.986537,139.841041],"p99":[156.132689,142.951354,157.447304,130.789787,392.187117]},"4/1024/128/miss":{"mean":[134.419321,152.412629],"p50":[134.414161,152.268961],"p99":[134.690734,153.468325]},"4/1024/128/hit":{"mean":[48.333738,107.379628],"p50":[48.306311,107.283556],"p99":[48.847629,109.379681]},"4/1024/256/miss":{"mean":[173.202173,187.175695],"p50":[173.179498,184.58727],"p99":[174.14163,187.926548]},"4/1024/256/hit":{"mean":[86.917363,140.934567],"p50":[86.454775,138.719844],"p99":[87.651472,141.532082]},"4/1024/512/miss":{"mean":[253.826616,252.32653,255.203969,236.638964,253.784283],"extra":false,"p50":[253.680418,246.764419,255.031609,236.653539,246.750143],"p99":[257.092271,474.057629,258.644438,237.764125,503.450885]},"4/1024/512/hit":{"mean":[167.739645,203.631048,168.677931,149.935491,212.107912],"extra":true,"p50":[167.526738,199.60643,168.462866,149.841656,200.883397],"p99":[172.391324,423.841888,173.540815,151.225528,475.190325]},"4/1024/1024/miss":{"mean":[510.218596,412.671285,512.598632,403.723811,407.796053],"extra":false,"p50":[510.07842,383.036336,512.08936,403.76431,383.967851],"p99":[527.756327,688.650436,529.249714,405.471909,652.066932]},"4/1024/1024/hit":{"mean":[425.227188,339.482825,426.303625,317.12796,351.930498],"extra":false,"p50":[425.176194,339.282372,425.906188,317.070716,338.658013],"p99":[442.59621,342.983022,442.494456,319.713723,613.621882]},"4/4096/128/miss":{"mean":[455.280054,499.195301],"p50":[455.237863,497.771398],"p99":[456.230343,499.572623]},"4/4096/128/hit":{"mean":[57.913188,125.372616],"p50":[57.877363,124.051721],"p99":[58.564268,125.965697]},"4/4096/256/miss":{"mean":[501.838661,544.671538],"p50":[501.774697,540.060974],"p99":[503.045351,832.431995]},"4/4096/256/hit":{"mean":[101.119879,164.629621],"p50":[101.057749,162.92384],"p99":[102.145434,166.991907]},"4/4096/512/miss":{"mean":[592.332964,614.532359],"p50":[592.27799,608.143208],"p99":[594.964979,858.065545]},"4/4096/512/hit":{"mean":[192.263802,235.349141],"p50":[192.223053,231.617615],"p99":[194.860124,437.449541]},"4/4096/1024/miss":{"mean":[854.923043,797.748175,861.054987,763.561576,780.792904],"extra":false,"p50":[854.853217,768.014703,860.722914,763.542449,766.504575],"p99":[867.171742,1074.543902,873.386768,764.97167,978.812402]},"4/4096/1024/hit":{"mean":[457.679945,394.741812,459.994447,362.553258,411.050965],"extra":false,"p50":[457.462418,393.976676,459.815259,362.533822,393.05173],"p99":[469.723185,399.324923,472.075167,364.290116,674.115995]},"4/8192/128/miss":{"mean":[974.843484,1063.307719],"p50":[972.205635,1061.596603],"p99":[979.902175,1064.331162]},"4/8192/128/hit":{"mean":[70.52586,146.649365],"p50":[70.472087,146.333083],"p99":[71.583389,149.653821]},"4/8192/256/miss":{"mean":[1030.172041,1121.290565],"p50":[1030.169646,1117.80632],"p99":[1031.787359,1385.88524]},"4/8192/256/hit":{"mean":[121.86263,195.495242],"p50":[121.715934,194.312859],"p99":[123.194576,197.283499]},"4/8192/512/miss":{"mean":[1136.086103,1197.907542],"p50":[1136.034306,1192.755416],"p99":[1139.077725,1439.798904]},"4/8192/512/hit":{"mean":[228.822011,278.31389],"p50":[228.743061,273.596632],"p99":[232.2356,499.244872]},"4/8192/1024/miss":{"mean":[1418.745951,1419.931408,1425.807839,1330.461562,1396.665759],"extra":true,"p50":[1418.559634,1388.668562,1425.084367,1331.770419,1383.075385],"p99":[1431.841514,1732.083671,1441.209786,1336.684866,1590.095155]},"4/8192/1024/hit":{"mean":[517.929878,471.866588,519.915899,424.838902,485.094797],"extra":false,"p50":[517.714211,472.204462,519.446208,424.864323,466.283654],"p99":[532.342266,475.87144,534.740332,428.216736,766.565636]},"4/10240/128/miss":{"mean":[1274.131707,1541.438863],"p50":[1273.998684,1539.734782],"p99":[1275.637946,1554.156719]},"4/10240/128/hit":{"mean":[76.590985,157.878609],"p50":[76.451381,157.42848],"p99":[78.013236,162.377652]},"4/10240/256/miss":{"mean":[1333.393032,1602.81148],"p50":[1329.058481,1597.644749],"p99":[1342.731169,1669.677637]},"4/10240/256/hit":{"mean":[132.071708,212.918345],"p50":[131.695574,210.032312],"p99":[134.694513,213.581875]},"4/10240/512/miss":{"mean":[1442.833503,1685.878537],"p50":[1442.700662,1681.115116],"p99":[1445.927938,1942.236145]},"4/10240/512/hit":{"mean":[246.908861,303.16704],"p50":[246.801622,295.629286],"p99":[250.410939,590.696584]},"4/10240/1024/miss":{"mean":[1734.935918,1913.805893,1752.435218,1656.027465,1903.930208],"extra":true,"p50":[1734.428468,1893.307853,1751.649938,1655.894384,1890.069222],"p99":[1747.861762,2248.444904,1765.984697,1658.350676,2089.197137]},"4/10240/1024/hit":{"mean":[547.513962,522.265355,551.934807,455.977641,521.390773],"extra":false,"p50":[546.98527,508.869846,551.35409,455.880038,504.874353],"p99":[560.338134,843.833387,565.301107,458.302756,795.031581]}};
+const el=id=>document.getElementById(id);
+let at='4/4096/1024/miss',m='mean';
+const fmt=n=>n.toLocaleString('en-US');
+function bar(label,x,type,total){
+ return '<div class="bar"><span>'+label+'</span><div><i class="'+type+'" style="width:'+100*x/total+'%"></i></div><b>'+x.toFixed(2)+'</b></div>';
+}
+function compare(x,y){
+ const d=(1-x/y)*100;
+ return (d>0?'低 ':d<0?'高 ':'相同')+(d===0?'':Math.abs(d).toFixed(2)+'%');
+}
+function show(){
+ const [b,l,w,state]=at.split('/'),record=values[at],series=record[m], [first,sg,ref,auto,newsg]=series;
+ const max=Math.max(...series);
+ const name='B'+b+' · '+fmt(+l)+' tokens · Beam '+fmt(+w);
+ for(const btn of document.querySelectorAll('[data-case]'))btn.setAttribute('aria-pressed',String(at===btn.dataset.case));
+ for(const btn of document.querySelectorAll('[data-key]'))btn.setAttribute('aria-pressed',String(btn.dataset.key===(btn.closest('#metric')?m:state)));
+ el('case').textContent=name+' · '+state;
+ el('means').textContent='GR '+record.mean[0].toFixed(2)+' ms　SG '+record.mean[1].toFixed(2)+' ms';
+ el('case-name').textContent='Batch '+b+' · 输入 '+fmt(+l)+' · Beam '+fmt(+w);
+ el('open-old').href='benchmark.html?case='+at+'#cases';
+ el('old-bars').innerHTML=bar('GR i64',first,'gr',max)+bar('SGLang',sg,'sg',max);
+ el('old-note').textContent='GR 默认 i64 比 SGLang '+compare(first,sg)+'。';
+ el('open-new').hidden=!auto;
+ el('test-title').textContent=record.extra?'额外配对 · PR #1317':'复测 · PR #1317';
+ el('open-new').href='retest.html?case='+at+'#detail';
+ el('new-bars').innerHTML=auto?bar('GR 128 MiB',ref,'ref',max)+bar('GR 自动',auto,'gr',max)+bar('SGLang',newsg,'sg',max):'';
+ el('new-note').textContent=auto?'自动组比同版本 128 MiB 基线'+compare(auto,ref)+'，比同卡 SGLang '+compare(auto,newsg)+'。':'此场景在首轮由 GR 默认 i64 领先，未收录同卡复测数据。可选择上图蓝色方格，或切换缓存状态。';
+}
+el('matrix').addEventListener('click',e=>{const btn=e.target.closest('[data-case]');if(btn){at=btn.dataset.case;show()}});
+el('cache').addEventListener('click',e=>{if(e.target.dataset.key){at=at.replace(/(hit|miss)$/,e.target.dataset.key);show()}});
+el('metric').addEventListener('click',e=>{if(e.target.dataset.key){m=e.target.dataset.key;show()}});
+show();
+</script><div class="pk-turn"><a href="../../index.html">← 笔记首页</a><a href="benchmark.html">首轮对比 →</a></div>
+</body></html>

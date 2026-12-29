@@ -1,0 +1,273 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OneRec · H20 调度与解码分析</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f6;color:#122d3b;font:16px/1.76 "Segoe UI","Microsoft YaHei",sans-serif}main,header>div{max-width:1190px;margin:auto;padding:0 24px}header{background:#102e40;color:#f4f8fa;padding:35px 0 30px;border-bottom:5px solid #21aa9c}header p{max-width:1010px;color:#dddfe3}header small{color:#86e5d6;letter-spacing:1.6px}h1{font-size:clamp(25px,3vw,37px);line-height:1.4;margin:13px 0}h2{font-size:23px;margin:0 0 12px;line-height:1.5}h3{margin:0 0 6px}p{margin:9px 0}section{margin:19px 0 24px;padding:24px 28px;background:white;border:1px solid #dfe6e9;border-radius:12px}a{color:#006e79;text-underline-offset:4px}small,.hint{font-size:14px;color:#526b76}strong,.pos{color:#007667}.neg{color:#9e4b22}b{font-weight:650}code,pre{font:14px/1.6 Consolas,monospace}code{background:#f0f3f5;border-radius:4px;padding:2px 4px;overflow-wrap:anywhere}
+.row,.tools,.legend{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.legend{justify-content:flex-start;font-size:14px;gap:18px;margin:12px 0 0}.legend i{display:inline-block;width:11px;height:11px;margin-right:6px;border-radius:2px}select{font:inherit;font-size:14px;border:1px solid #bbcfda;border-radius:6px;padding:5px 10px;background:white;color:#143a4a}.grid{display:grid;grid-template-columns:1fr 1fr;gap:28px}.grid>article{min-width:0}aside{background:#e8f6f3;padding:12px 16px;border-left:3px solid #078878;margin-top:16px}.scroll{overflow:auto}main svg{display:block;width:100%;min-width:790px}table{width:100%;font-size:14px;border-collapse:collapse;white-space:nowrap;margin:10px 0;font-variant-numeric:tabular-nums}th,td{text-align:right;border-bottom:1px solid #e1eaef;padding:8px 11px}th:first-child,td:first-child{text-align:left}th{background:#ecf2f5}.sum{font-weight:bold;background:#f3f9f8}details{border-top:1px solid #d8e3e7;padding:8px 0}summary{cursor:pointer;font-weight:600}pre{padding:18px;overflow:auto;background:#112d3b;color:#e3f7f6;max-height:480px}details p{font-size:14px;overflow-wrap:anywhere}.flow{border-left:2px solid #b5cbd6;margin:13px 6px;padding-left:22px}.flow p{position:relative;margin:0 0 12px}.flow p:before{content:'';position:absolute;left:-29px;top:8px;background:#1a658e;border:2px solid white;width:9px;height:9px;border-radius:50%}article+article .flow p:before{background:#098478}.flow b{display:block}.bottom{padding-bottom:30px}
+@media(max-width:750px){.grid{grid-template-columns:1fr}section{padding:17px}main,header>div{padding:0 12px}.tools{gap:4px}table{font-size:13px}}
+#vocab-slicing h3{margin:23px 0 9px;font-size:18px}
+.vocab-box{background:#f4f8fa;border:1px solid #dfe9ed;border-radius:10px;padding:17px 20px}
+.vocab-strip{display:grid;grid-template-columns:repeat(10,1fr) .765625fr;gap:3px;margin:12px 0 5px}
+.vocab-strip button{height:80px;padding:0;cursor:pointer;background:repeating-linear-gradient(0deg,#dcecec 0 12px,#f6fcfb 12px 13px);border:1px solid #a6cfcd;color:#155953;font:600 16px "Segoe UI",sans-serif;border-radius:4px}
+.vocab-strip button:hover{border-color:#087870}
+.vocab-strip button[aria-pressed=true]{color:white;background:repeating-linear-gradient(0deg,#067c74 0 12px,#218d85 12px 13px);border-color:#006c62}
+.vocab-detail,.token-flow{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:14px 0 0}
+.vocab-detail>div{background:white;border-radius:7px;padding:11px 15px}
+.vocab-detail b,.token-flow b{display:block;color:#173b4c;font-variant-numeric:tabular-nums}
+.vocab-detail b{font-size:20px}
+#piece-time,.sample-key{color:#ae4a16;font-weight:650}
+.merge-row{display:grid;grid-template-columns:1fr 2.8fr 2.8fr 1.6fr;text-align:center;align-items:center;border-bottom:1px solid #e1eaef;padding:10px 0;font-size:15px}
+.merge-head{background:#edf3f5;font-weight:bold}
+.merge-row i{display:inline-block;font:600 15px/2.1 Consolas,monospace;padding:0 12px;margin:0 3px;border-radius:5px;background:#edf3f6}
+.merge-row .fresh{color:#9e3f0d;background:#ffead9}
+.token-flow>div{padding:10px 14px;background:#f4f8fa;border-radius:8px}
+.p-line,.d-line{height:18px;border-radius:3px;background:#3c72a4;margin:8px 0}
+.d-line{display:grid;grid-template-columns:repeat(10,1fr) .765625fr;gap:3px;overflow:hidden;background:none}
+.d-line i{background:linear-gradient(to right,#0b8d82 58%,#d26528 58%)}
+@media(max-width:850px){.merge-row{grid-template-columns:1fr 2.8fr 2.8fr 1.6fr;font-size:13px}.merge-row i{padding:0 5px;margin:0 1px;font-size:13px}.vocab-detail b{font-size:16px}}
+@media(max-width:650px){.vocab-detail,.token-flow{grid-template-columns:1fr;gap:5px}.vocab-strip button{height:55px;font-size:12px}.vocab-box{padding:10px}.vocab-strip{gap:2px}.vocab-detail>div{display:flex;justify-content:space-between;padding:6px;flex-wrap:wrap}.merge-row{grid-template-columns:1fr 1fr;gap:5px;padding:12px 0}.merge-head{display:none}.merge-row b,.merge-row span{grid-column:1/-1}.merge-row>div:before{display:block;content:'本片分数';font-size:12px}.merge-row>div+div:before{content:'归并后 Top-3'}.merge-row i{padding:0 4px}}
+#sg-vocab h3{margin:23px 0 9px;font-size:18px}
+#sg-vocab{--sg:#087a72;--orange:#ad471b;font-variant-numeric:tabular-nums}
+.sg-matrices,.sg-score{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:12px 0}
+.sg-matrices>div,.sg-demo{background:#f4f8fa;border:1px solid #dfe9ed;border-radius:10px;padding:15px 19px}
+.sg-matrices small{display:block;margin-top:8px}
+.sg-matrix{display:flex;gap:3px;height:104px;margin-top:10px;font-size:14px;font-weight:600}
+.sg-matrix span{display:grid;place-items:center;min-width:0;border-radius:3px}
+.sg-columns span{flex:1;background:repeating-linear-gradient(#d5e5f4 0 12px,#edf4fa 12px 13px);color:#28496a}
+.sg-columns span:last-child{flex:.765625}
+.sg-columns span:first-child{background:#3c72a4;color:white}
+.sg-rows{flex-direction:column}
+.sg-rows span:first-child{background:var(--sg);height:32px;color:white}
+.sg-rows span+span{flex:1;background:repeating-linear-gradient(#d5ecea 0 12px,#f2faf9 12px 13px);color:#115a55}
+.sg-switch{display:flex;gap:4px;padding:4px;border-radius:9px;background:#e8eff2;flex-wrap:wrap;width:fit-content}
+.sg-switch button{cursor:pointer;background:transparent;font:600 14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;border:0;border-radius:6px;color:#23495b;padding:6px 13px}
+.sg-switch button[aria-pressed=true]{background:#153e50;color:white}
+.sg-switch button:hover{box-shadow:inset 0 0 0 1px #468693}
+.sg-pipe{display:grid;grid-template-columns:repeat(3,1fr);gap:30px;margin:14px 0 10px}
+.sg-pipe>div{background:#f1f8f7;border-top:4px solid #0b8d82;border-radius:6px;position:relative;padding:13px 15px}
+.sg-pipe>div+div{background:#fff5ee;border-color:#d26528}
+.sg-pipe>div+div:before{content:'→';position:absolute;top:calc(50% - 19px);left:-25px;color:#527480;font-size:20px}
+.sg-pipe b{display:block;font:650 22px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;color:#075e58}
+.sg-pipe>div+div b{color:#993e14}
+.sg-pipe span{font-size:14px}
+.sg-score{gap:9px;margin:14px 0}
+.sg-score>div{background:white;border-radius:8px;padding:10px 14px}
+.sg-score p{display:flex;justify-content:space-between;align-items:center;font-size:14px;border:1px solid #dfe7ea;border-radius:6px;padding:7px 10px;margin:6px 0;color:#526b76}
+.sg-score p.picked{background:#fff1e6;border-color:#edb395;color:#883a13;font-weight:600}
+#sg-answer{font-size:15px;color:#143a4a;margin:6px 0 0}
+@media(max-width:850px){.sg-matrices,.sg-score,.sg-pipe{grid-template-columns:1fr}.sg-pipe>div+div:before{content:'↓';left:49%;top:-37px}.sg-matrix{font-size:12px}.sg-matrices>div,.sg-demo{padding:12px}.sg-switch button{font-size:13px;padding:6px 9px}.sg-score>div{padding:8px}.sg-score p{padding:5px;font-size:13px}}
+</style><link rel="stylesheet" href="pk.css">
+</head><body>
+<div class="pk-mast"><div><a class="pk-home" href="../../index.html"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 3 2 10l7 7M2 10h16"/></svg> 笔记首页</a><span class="pk-label">OneRec <i>/</i> H20</span><div role="navigation" aria-label="专题导航"><a href="index.html">专题概览</a><a href="benchmark.html">首轮对比</a><a href="profile.html" aria-current="page">瓶颈分析</a><a href="optimization.html">优化方案</a><a href="retest.html">同卡复测</a></div></div></div>
+<header><div><small>ONEREC-1.7B　 /　 H20-3e　 /　 B4 · L4096 · W1024　 /　 PREFIX MISS</small>
+<h1>H20 上的 vLLM-GR 与 SGLang 如何解码和选词？</h1>
+<p>缓存未命中时，SGLang 每批平均用时 778.83 ms，vLLM-GR 用时 863.61 ms。SGLang 在两轮解码选词与状态更新上省下 134.41 ms，部分收益被预填充、解码前向和其他开销抵消，最终每批快 84.78 ms。以上取不带调用栈的 3 批平均值。</p>
+<nav class="pk-inline"><a href="#overview">GPU 时间线</a><a href="#stages">阶段对照</a><a href="#vocab-slicing">GR 分片</a><a href="#sg-vocab">SGLang 选词</a><a href="#merges">归并成本</a><a href="optimization.html">优化方案 →</a></nav>
+</div></header><main>
+<section id="overview"><div class="row"><h2>01　单批 GPU 时间线 · 缓存未命中</h2><div class="tools"><select id="mode" aria-label="堆栈"><option value="with_stack">带调用栈</option><option value="no_stack" selected>不带调用栈</option></select><select id="batch" aria-label="调用"><option value="1">第 1 批</option><option value="2" selected>第 2 批</option><option value="3">第 3 批</option></select></div></div>
+<div class="legend"><span><i style="background:#3c72a4"></i>P 预填充</span><span><i style="background:#0b8d82"></i>D 解码与词表投影</span><span><i style="background:#d26528"></i>选词与更新</span><span>× 后为请求条数</span></div>
+<div class="scroll"><svg id="plot" viewBox="0 0 1080 225" aria-label="H20 两个框架的 GPU 主计算流时间线"></svg></div>
+<div id="phasePanel" style="border-top:1px solid #d8e3e7;padding-top:16px">
+<div class="row"><h3>本批各阶段 GPU 累计耗时</h3><small id="phaseMode" aria-live="polite"></small></div>
+<div class="scroll"><svg id="phases" viewBox="0 0 1080 332" role="img" aria-label="按阶段并排比较两个框架的 GPU Kernel 累计耗时"></svg></div>
+</div>
+<p class="hint">上图展示两个框架的 GPU 主计算流，横轴从各自 API 调用开始，填平了小于 0.1 ms 的同类间隙。下图按当前批次累加各阶段的 GPU Kernel 时长，包含所有计算流，不计空隙。绿色和橙色均合计 D1、D2 两轮，首个 token 计入蓝色预填充阶段。</p>
+<details><summary>查看 H20 本批前向步骤、主流时间与 CUDA Graph correlation ID</summary><div class="scroll"><table><thead><tr><th>框架</th><th>CPU 注解</th><th>流</th><th>首个 Kernel 起点</th><th>末个 Kernel 终点</th><th>回放 ID</th></tr></thead><tbody id="steps"></tbody></table></div></details>
+</section>
+<section><h2>02　H20 上同一批 4 条输入如何调度</h2><div class="grid">
+<article><h3>vLLM-GR · 一批处理 4 条请求</h3><div class="flow">
+<p><b>GRLLM.beam_search → EngineCore</b>异步队列通过 <code>patched_schedule</code> 做准入，绑定 GR 会话，给输出附加阶段元数据。</p>
+<p><b>一次预填充 4 × 4,096</b>Worker 运行 <code>prefill_logits</code>，从每条输入的最后一行得到 logits，选出首轮候选，并初始化 Beam。</p>
+<p><b>解码两轮，每轮 4,096 行</b>每轮回放一次 CUDA Graph，得到隐藏状态。<code>sample_gr_stage</code> 在图外分片投影与选词，然后执行 <code>beam.advance</code>。</p>
+<p><b>打包与回收</b>Worker 打包最终结果并异步复制。末尾的 <code>execute_context_0(0)_generation_0(0)</code> 不含新的前向，EngineCore 等待结果并清理会话。</p></div></article>
+<article><h3>SGLang · 分三次接收请求</h3><div class="flow">
+<p><b>Engine.generate → Scheduler</b>调度器接收请求，按请求槽和剩余行数决定准入。每组有 1 个 leader，另需预留 1,023 个成员行。</p>
+<p><b>先预填充 2 条，再预填充 1 条</b>首轮分别处理 8,192 和 4,096 tokens。<code>select_leader_prefill</code> 为每组选择首轮候选并分配成员行。</p>
+<p><b>先解码 3 组，再处理最后 1 组</b>3,072 行图回放两轮。第 4 条单独预填充，再回放两轮 1,024 行图。每轮在图外逐组选择并传递下一步 token。</p>
+<p><b>结果延后提交</b><code>commit_pending</code> 按已完成的 tick 更新候选路径，允许后一步提交与前一步结果处理交错。最后一轮直接选出终态候选。</p></div></article></div>
+<aside><b>为什么出现 2 + 1 + 1？</b> 代码先扣除已准入但还没展开的成员行，再用剩余行数除以 1,024，并与本轮已选请求数比较。以 4,096 行预算推算，先选两条后剩 2,050 行，能容纳 2 组，已选数量也为 2，触发停止。已有两组展开时，再选一条剩约 1,025 行，又达到上限。该推算与所有批次吻合。trace 没有记录每次准入时的实际空闲行计数，不能据此认定是唯一限制或最优拆法。</aside>
+<p class="hint">两边每批都处理 16,384 个输入 token 和 8,192 个解码行。两份带栈和两份不带栈文件共 12 批，调度形状在各自框架内一致。SGLang 的 7 次前向与 GR 的 3 次前向执行了相同数量的解码行。图中箭头表示逻辑依赖，实际执行时间见上方时间线。</p></section>
+<section id="stages"><h2>03　H20 的时间差由哪些部分组成</h2><p>每列为三批算术平均，单位 ms。差值取 GR 减去 SG，<strong>正数表示 SGLang 节省时间</strong>。预填充和解码分项是 GPU Kernel 时长累加，扣除重叠后得到并集。</p>
+<div class="scroll"><table><thead><tr><th>阶段</th><th>GR 带栈</th><th>SG 带栈</th><th>差值</th><th>GR 无栈</th><th>SG 无栈</th><th>差值</th></tr></thead><tbody><tr class=""><td>预填充与首轮选词</td><td>410.61</td><td>431.29</td><td class="neg">-20.68</td><td>410.36</td><td>430.34</td><td class="neg">-19.98</td></tr><tr class=""><td>解码前向与词表投影</td><td>283.20</td><td>295.90</td><td class="neg">-12.70</td><td>283.16</td><td>295.51</td><td class="neg">-12.36</td></tr><tr class=""><td>解码选词与状态更新</td><td>156.54</td><td>21.80</td><td class="pos">+134.74</td><td>156.18</td><td>21.77</td><td class="pos">+134.41</td></tr><tr class=""><td>其他 Kernel</td><td>0.00</td><td>0.82</td><td class="neg">-0.82</td><td>0.00</td><td>0.82</td><td class="neg">-0.82</td></tr><tr class=""><td>扣除重叠区间</td><td>-0.11</td><td>-0.68</td><td class="pos">+0.57</td><td>-0.07</td><td>-0.70</td><td class="pos">+0.63</td></tr><tr class="sum"><td>GPU Kernel 时间并集</td><td>850.24</td><td>749.12</td><td class="pos">+101.12</td><td>849.63</td><td>747.75</td><td class="pos">+101.88</td></tr><tr class=""><td>API 窗口内无 Kernel 的时间</td><td>24.07</td><td>63.30</td><td class="neg">-39.22</td><td>13.97</td><td>31.08</td><td class="neg">-17.11</td></tr><tr class="sum"><td>同步 API 总耗时</td><td>874.31</td><td>812.41</td><td class="pos">+61.90</td><td>863.61</td><td>778.83</td><td class="pos">+84.78</td></tr></tbody></table></div>
+<p>带栈时，SG 虽然每批发起 3,351 个 Kernel，超过 GR 的 1,751 个，但实际覆盖的 GPU 时间少了 101.12 ms。其余时间多了 39.22 ms，包含主机工作、等待、复制和采集影响，无法全部归为调度开销。</p>
+<p>不带栈时，选词与更新的差距仍为 134.41 ms，端到端差距扩大到 84.78 ms。前一轮未开启 profiler 的同规格 1,000 条请求中，GR 与 SG 的均值分别为 854.92 和 797.75 ms，SG 低 6.69%。P99 分别为 867.17 和 1,074.54 ms，SG 尾延迟更高。三批 trace 无法解释长尾分布。</p></section>
+<section id="vocab-slicing">
+<h2>04　词表分片是怎么工作的？</h2>
+<p>一次 Decode 中，每条 Beam 都要为词表里的 176,384 个 token 打分。vLLM-GR 把词表按列切开，<b>每次只算一片，保留各行到目前为止的最佳候选，再复用同一块缓冲区。</b> 每片仍然包含全部 4,096 行。这和第 02 节里 SGLang 按请求拆批是两件事。</p>
+<h3>①　切开词表，保留所有 Beam 行</h3>
+<div class="vocab-box">
+<div class="row"><b>4 条请求 × 1,024 条 Beam = 4,096 行</b><small>词表方向　→　176,384 列</small></div>
+<div class="vocab-strip" id="vocab-strip" role="group" aria-label="选择词表分片查看计算范围和实测时间"></div>
+<div class="row"><small>前 10 片各 16,384 列</small><small>尾片 12,544 列</small></div>
+<div class="vocab-detail" aria-live="polite">
+<div><small id="piece-title"></small><b id="piece-range"></b></div>
+<div><small>本片的 Logits 形状</small><b id="piece-size"></b></div>
+<div><small>本片归并平均耗时</small><b id="piece-time"></b></div>
+</div>
+<p class="hint">点选任意一片查看详情。归并耗时取带栈记录中 3 批 × 2 轮的均值，只统计 <code>_stream_slice_kernel</code>。</p>
+</div>
+<p>输入的隐藏状态形状是 <code>[4096, 2048]</code>。LM Head 每次取对应列的权重做矩阵乘法，得到这一片的分数。按 BF16 每个数 2 字节估算，整张 Logits 需要 <b>1,378 MiB</b>，单片缓冲区只需 <b>128 MiB</b>。这个估算只算分数矩阵，未计入权重、候选和其他工作区。</p>
+<h3>②　归并时，后来的高分候选可以替换前面的候选</h3>
+<p>下面只看一条 Beam，把词表缩成 3 片，每片 3 个 token，每一步保留分数最高的 3 个。字母表示 token，分数越大越好。<span class="sample-key">橙色</span>表示本片新入选的候选。</p>
+<div class="merge-demo" role="group" aria-label="用三片示例逐步更新 Top-3">
+<div class="merge-row merge-head"><span>步骤</span><span>本片分数</span><span>归并后保留的 Top-3</span><span>变化</span></div>
+<div class="merge-row"><b>第 1 片</b><div><i>A 8</i><i>B 3</i><i>C 6</i></div><div><i class="fresh">A 8</i><i class="fresh">C 6</i><i class="fresh">B 3</i></div><span>建立初始候选</span></div>
+<div class="merge-row"><b>第 2 片</b><div><i>D 9</i><i>E 2</i><i>F 4</i></div><div><i class="fresh">D 9</i><i>A 8</i><i>C 6</i></div><span>D 替换 B</span></div>
+<div class="merge-row"><b>第 3 片</b><div><i>G 1</i><i>H 7</i><i>I 5</i></div><div><i>D 9</i><i>A 8</i><i class="fresh">H 7</i></div><span>H 替换 C</span></div>
+</div>
+<p class="hint">这是说明归并逻辑的示例。实际运行时，<code>_local_keys_kernel</code> 先提取局部候选，<code>_stream_slice_kernel</code> 再与已有候选合并，并在必要时复查可能漏选的块。全部分片处理完成后，框架才进行跨 Beam 的选择。</p>
+<h3>③　一次调用为什么能看到 22 次归并？</h3>
+<p class="hint">下图按操作次数绘制。蓝色长条代表一次整表投影，每个绿橙色小格代表一片的投影和归并，长度不表示耗时。</p>
+<div class="token-flow">
+<div><small>Prefill　·　生成第 1 个 token</small><div class="p-line"></div><b>4 行整表投影　·　0 次</b></div>
+<div><small>Decode 1　·　生成第 2 个 token</small><div class="d-line"></div><b>4,096 行　·　归并 11 次</b></div>
+<div><small>Decode 2　·　生成第 3 个 token</small><div class="d-line"></div><b>4,096 行　·　归并 11 次</b></div>
+</div>
+<aside><b>每批共 0 + 11 + 11 = 22 次归并内核调用。</b> 每轮首片用来初始化候选，也会启动一次归并内核。一次启动并行处理全部 4,096 行。两轮各自从头计算，带栈文件中的三批合计 <a href="data/slices.csv">带栈 66 次</a>。</aside>
+</section>
+<section id="sg-vocab">
+<h2>05　SGLang 如何在完整词表上选词？</h2>
+<p>本次无约束 Beam Search 中，SGLang 为每条 Beam 保留完整的 176,384 列。它先在每行挑出 2,048 个 token，再把同一条请求下所有 Beam 的候选放在一起，按累计分数选出 1,024 条路径。<b>不同请求之间互不竞争。</b></p>
+<h3>①　对照两种切法，先看矩阵的行和列</h3>
+<div class="sg-matrices">
+<div><b>vLLM-GR　·　按词表列分片</b>
+<div class="sg-matrix sg-columns" aria-label="词表按列分成 11 片"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span><span>11</span></div>
+<small>每轮 4,096 行一起处理。逐片计算分数并更新历史 Top-K，最后一片宽 12,544 列。</small></div>
+<div><b>SGLang　·　每个请求按行取两块</b>
+<div class="sg-matrix sg-rows" aria-label="首行和其余 1023 行都包含整个词表"><span>Leader　1 × 176,384</span><span>Tail　1,023 × 176,384</span></div>
+<small>每组保留原请求所在的首行，另有 1,023 个成员行。两块都沿完整词表选词，结果沿行方向拼接。</small></div>
+</div>
+<p class="hint">图示不按行数比例绘制。第 02 节的 3,072 行代表 3 组一起做模型前向。选词时，<code>select_and_relay_decode</code> 逐组取出首行和成员行。图中展示的是框架交给 <code>torch.topk</code> 的输入形状，算子内部仍可分块并行。</p>
+<div class="row"><h3>②　从词表分数到候选路径</h3><div id="sg-stage" class="sg-switch" role="group" aria-label="查看某一步的候选数量"><button type="button" aria-pressed="false">Prefill</button><button type="button" aria-pressed="true">Decode 1</button><button type="button" aria-pressed="false">Decode 2</button></div></div>
+<div class="sg-pipe" aria-live="polite">
+<div><small>每条请求的输入</small><b id="sg-input">1,024 × 176,384</b><span id="sg-input-note">每行覆盖完整词表</span></div>
+<div><small>逐行 Top-K</small><b id="sg-pool">2,097,152 个候选</b><span id="sg-pool-note">1,024 行 × 每行 2,048 个</span></div>
+<div><small id="sg-choice">组内联合选择</small><b id="sg-count">保留 1,024 条路径</b><span id="sg-action">更新父 Beam 和 KV 映射</span></div>
+</div>
+<p id="sg-detail" class="hint"></p>
+<p>这里的 2,048 来自 <code>num_candidates = 2 × beam_width</code>。行内选词时，SGLang 用 BF16 分数做 Top-K，同时计算每行的归一化因子。它只将入选分数转成 FP32，算出对应的对数概率，再加上父 Beam 的累计对数概率。</p>
+<h3>③　为什么下一步分数最高的 token 也可能出局？</h3>
+<div class="sg-demo">
+<div class="row"><b>简化示例　·　两条父路径，最终保留两条</b><div class="sg-switch" id="sg-scenario" role="group" aria-label="切换父路径 B 的历史分数"><button type="button" aria-pressed="true">B 的历史分较低</button><button type="button" aria-pressed="false">提高 B 的历史分</button></div></div>
+<p class="hint">只展示每条路径分数最高的两个候选。下方按“历史分 + 当前 token 的对数概率 = 累计分”计算。分数越大越好，橙色表示入选。</p>
+<div class="sg-score" id="sg-scores"></div>
+<p id="sg-answer" aria-live="polite"></p>
+</div>
+<h3>④　如何在 trace 中确认这条路径？</h3>
+<p>查看 SGLang 带栈 trace 的 <code>aten::topk</code> 输入形状。每批 4 条请求、两轮 Decode 共出现 8 次 <code>[1023, 176384]</code> 和 8 次 <code>[2097152]</code>。前者对应成员行选词，后者对应展平后的组内排序。<code>[1, 176384]</code> 共出现 12 次，含 4 次预填充和 8 次解码首行选词。</p>
+<aside><b>这一步省在哪里？</b> SGLang 每行直接从完整词表选出候选，省去了第 04 节中 GR 的 22 次跨分片归并。它仍需做行归一化、行内 Top-K 和组内排序。带栈记录中，<code>select_and_relay_decode</code> 发起的 GPU Kernel 每批合计约 <b>21.78 ms</b>，不含模型前向和词表投影。</aside>
+</section>
+<section id="merges"><h2>06　H20 的选词差距集中在 22 次分片归并</h2>
+<p>不带栈的三批中，归并内核平均占用 <b>133.46 ms</b>，占 GR 选词与更新耗时的 <b>85.5%</b>。下图改用带栈记录定位每一片。</p><p>每批 22 次归并中，单次耗时因分片而异。下图将相同片号的 6 次测量取平均，便于比较每个分片的成本。</p>
+<p>以下分项取带栈记录。由 Python 栈及 CUDA 启动关联可得，<code>_select_from_hidden_slices</code> 发起的 Kernel 合计 <b>194.99 ms</b>。其中投影为 42.54 ms，已计入上表的解码前向与投影。<code>_local_keys_kernel</code> 为 18.57 ms，<code>_stream_slice_kernel</code> 为 <b>133.83 ms</b>，二者位于选词与更新。上述时间存在包含关系。</p>
+<div class="scroll"><svg viewBox="0 0 1060 182" id="slices" aria-label="每次分片归并耗时"></svg></div>
+<p class="hint">每片取 3 批 × 2 轮的平均值，单位 ms。前三片合计约占归并时间的 48%。内核会合并排序键、计算阈值，在有歧义的块上重读 logits 并修复候选。trace 未记录分支命中数、访存吞吐或寄存器压力，无法进一步量化修复循环占比。</p>
+<p>再看第 05 节中 SGLang 的 21.78 ms。名称含 <code>mbtopk</code> 的 Kernel 合计 18.68 ms，行归一化为 1.74 ms。SG 用了更少的时间完成选词，尽管它为每组处理更多候选。此处比较的是两套实际实现，无法从中单独分离排序键位宽、显存布局或拆批的因果贡献。</p>
+<aside><b>优先优化哪里？</b> 先固定 4,096 解码行和同一块卡，对 GR 的分片归并做对照实验。记录每片触发修复的行数及块数，分开测局部筛选、合并和修复。再对比完整词表或更大切片的时间与峰值显存，并核对候选顺序和分数。本次 PR #1124 快照中 flash_wide 的准入上限为 2,048 行，本规格直接切换不会触发该整表优化。</aside></section>
+<section><h2>07　如何核对阶段与调度事件</h2>
+<p>从带栈第 2 批开始，在 Perfetto 中按事件名查找。下述毫秒数相对各自的 API 起点。GR 的 <code>cudaGraphLaunch</code> 关联号 18982 在约 98.47 ms 提交，对应 GPU 图在 427.10–547.95 ms 运行。随后第一片归并的关联号为 19062，起点 550.80 ms。第二轮回放关联号为 21413。</p>
+<p>SG 的 3,072 行图关联号为 40969 和 43977，1,024 行图为 54558 和 56024。第 4 条输入的 <code>step[EXTEND bs=1 toks=4096]</code> 在约 470 ms 提交，主计算流的前向约在 574.53 ms 才开始。CPU 上的提交与等待会覆盖 GPU 执行期，直接相加会重复计算。</p>
+<p class="hint">vLLM-GR 为 3b7cc1e1，PR #1124，默认 i64，Torch 2.14.0+cu130。SGLang 为 e1eea10b，Torch 2.15.0+cu134。均为 OneRec-1.7B BF16，3 个输出 token，无约束，预热 10 批，逐批验证缓存命中为零。输入哈希一致，但不同卡、框架及版本会影响对比。Python 栈来自工作进程，API 边界来自调用端记录。</p>
+<details><summary>统计方法与分组边界</summary><p>用 trace 的 baseTimeNanoseconds 对齐调用端 API 时钟。通过 correlation 将每个 GPU Kernel 匹配到本进程的 CUDA runtime 或 driver 启动事件，再按启动时刻归入 CPU 注解与调用栈。每次图回放的所有 Kernel 继承同一次启动，图内无独立 Python 逐算子栈。</p>
+<p>GR 从含 4 条上下文的 execute_context 至首次解码前归为预填充。每次解码的 execute_context 内核以及图外 11 个词表投影 GEMM 计入解码前向，其后到下次 execute_context 前的其余 Kernel 计入选词与更新，包括收尾。SG 依据 scheduler.run_batch 内的 EXTEND 或 DECODE 划分，DECODE 前向包含图内输出投影，step 结束到 run_batch 结束的 Kernel 归入选词与更新，其余归入其他项。边界不完全相同，故同时用两个框架的具名函数交叉验证。</p>
+<p>stage_events.csv 中的首尾时刻覆盖同阶段所有流，可能出现辅助流提前提交的短 Kernel。上图仅画主计算流。stack_attribution.csv 的行可相互嵌套，不能跨行累加。miss_breakdown.csv 的 overlap 为重叠校正，non_kernel 是 API 时间减去 Kernel 并集。</p></details>
+</section><section><h2>08　命中前缀后，还剩多少时间？</h2><p>每条命中 4,032 个前缀 token，只补算 64 个。左侧取无栈 profiling 的三批均值，右侧是关闭 profiler 后首轮千请求结果。两组样本用途不同。</p>
+<div class="scroll"><table><thead><tr><th>框架</th><th>采样 miss</th><th>采样 hit</th><th>正式 miss</th><th>正式 hit</th></tr></thead><tbody><tr><td>GR · i64</td><td>863.61 ms</td><td>475.24 ms</td><td>854.92 ms</td><td>457.68 ms</td></tr><tr><td>SGLang</td><td>778.83 ms</td><td>433.71 ms</td><td>797.75 ms</td><td>394.74 ms</td></tr></tbody></table></div><p>两轮 Decode 仍需处理 4,096 行。复用前缀缩短了预填充，宽 Beam 下的选词开销仍值得单独优化。</p></section>
+<p class="bottom"><a href="data/miss_breakdown.csv">逐批归因</a>　<a href="data/stage_events.csv">调度事件</a>　<a href="data/slices.csv">两种采集模式的归并明细</a>　<a href="data/stack_attribution.csv">函数与 Kernel</a>　<a href="benchmark.html?case=4/4096/1024/miss#cases">千请求对照</a></p></main>
+<script>
+const data=[["sglang","no_stack",1,779.572635,13,[["P \u00d7 2","step[EXTEND bs=2 toks=8192]",[[5.2278,5.2293,0],[5.4689,5.471,0],[5.6121,5.8118,0],[6.6305,6.6525,0],[6.7774,219.5087,0]],null],["P \u00d7 1","step[EXTEND bs=1 toks=4096]",[[219.5635,219.5878,0],[220.2907,220.3033,0],[220.4187,330.292,0]],null],["D1 \u00d7 3","step[DECODE bs=3072]",[[332.3226,332.3269,1],[332.6799,333.0039,1],[333.1737,333.1747,1],[333.3948,333.4251,1],[333.5364,442.6027,1],[442.6043,451.1883,2]],12139],["D2 \u00d7 3","step[DECODE bs=3072]",[[451.1907,560.964,1],[560.9656,569.392,2]],15147],["P \u00d7 1","step[EXTEND bs=1 toks=4096]",[[569.4117,569.437,0],[570.2222,570.2337,0],[570.3525,680.3352,0]],null],["D1","step[DECODE bs=1024]",[[689.8012,689.8046,1],[690.5124,690.6323,1],[690.9075,690.9083,1],[691.1037,691.1049,1],[691.2416,730.6733,1],[730.6754,733.5263,2]],25730],["D2","step[DECODE bs=1024]",[[733.5276,773.0422,1],[773.0446,775.8583,2]],27196]],[430.375557,295.51992099999995,21.771933]],["sglang","no_stack",2,778.523289,13,[["P \u00d7 2","step[EXTEND bs=2 toks=8192]",[[3.5479,3.5494,0],[3.7907,3.7925,0],[3.9323,4.1143,0],[4.9048,4.9272,0],[5.0398,217.8107,0]],null],["P \u00d7 1","step[EXTEND bs=1 toks=4096]",[[217.8648,217.8893,0],[218.6233,218.6356,0],[218.7598,328.6521,0]],null],["D1 \u00d7 3","step[DECODE bs=3072]",[[330.7454,330.7499,1],[331.0875,331.4296,1],[331.601,331.6019,1],[331.8246,331.8556,1],[331.9663,440.9993,1],[441.001,449.5604,2]],40971],["D2 \u00d7 3","step[DECODE bs=3072]",[[449.5629,559.3606,1],[559.3623,567.7647,2]],43979],["P \u00d7 1","step[EXTEND bs=1 toks=4096]",[[567.7836,567.8092,0],[568.5263,568.5382,0],[568.6548,678.6141,0]],null],["D1","step[DECODE bs=1024]",[[688.1921,688.1956,1],[688.8974,689.0249,1],[689.2994,689.3002,1],[689.4989,689.5001,1],[689.6386,729.0908,1],[729.0922,731.9668,2]],54562],["D2","step[DECODE bs=1024]",[[731.968,771.5127,1],[771.5151,774.3488,2]],56028]],[430.411568,295.546624,21.776245]],["sglang","no_stack",3,778.395508,13,[["P \u00d7 2","step[EXTEND bs=2 toks=8192]",[[3.4606,3.4622,0],[3.6927,3.6947,0],[3.8432,4.0307,0],[4.8149,4.8373,0],[4.9419,217.6801,0]],null],["P \u00d7 1","step[EXTEND bs=1 toks=4096]",[[217.7337,217.7592,0],[218.4426,218.4548,0],[218.5671,328.4462,0]],null],["D1 \u00d7 3","step[DECODE bs=3072]",[[330.5331,330.5376,1],[330.8898,331.2144,1],[331.3828,331.3837,1],[331.6018,331.6333,1],[331.7432,440.8345,1],[440.8359,449.395,2]],69803],["D2 \u00d7 3","step[DECODE bs=3072]",[[449.3974,559.2005,1],[559.202,567.635,2]],72811],["P \u00d7 1","step[EXTEND bs=1 toks=4096]",[[567.6546,567.6805,0],[568.4233,568.4348,0],[568.5612,568.5708,0],[568.6711,678.4082,0]],null],["D1","step[DECODE bs=1024]",[[688.5901,688.5936,1],[689.3216,689.4481,1],[689.7389,689.7397,1],[689.9639,689.9652,1],[690.1153,729.3707,1],[729.3719,732.2272,2]],83394],["D2","step[DECODE bs=1024]",[[732.2283,771.6397,1],[771.642,774.4494,2]],84860]],[430.246266,295.47078700000003,21.775616000000003]],["sglang","with_stack",1,815.862581,13,[["P \u00d7 2","step[EXTEND bs=2 toks=8192]",[[9.0972,9.0987,0],[10.0395,10.0417,0],[10.3447,10.3982,0],[10.5301,10.6103,0],[12.2351,12.257,0],[12.5726,12.5936,0],[12.752,226.1622,0]],null],["P \u00d7 1","step[EXTEND bs=1 toks=4096]",[[226.2184,226.2422,0],[227.6039,227.6162,0],[227.8148,227.8242,0],[227.9517,337.9644,0]],null],["D1 \u00d7 3","step[DECODE bs=3072]",[[340.9857,340.9901,1],[341.4192,341.8074,1],[342.1252,342.1262,1],[342.789,342.8298,1],[343.093,343.0946,1],[343.2341,452.3555,1],[452.3571,460.9118,2]],12139],["D2 \u00d7 3","step[DECODE bs=3072]",[[460.9141,570.735,1],[570.7367,579.1609,2]],15147],["P \u00d7 1","step[EXTEND bs=1 toks=4096]",[[579.181,579.2057,0],[580.5859,580.5973,0],[580.7949,580.8045,0],[580.9256,690.9479,0]],null],["D1","step[DECODE bs=1024]",[[719.8886,719.892,1],[720.6816,720.8231,1],[721.2219,721.2228,1],[721.5499,721.5511,1],[721.8003,761.185,1],[761.1864,764.0209,2]],25728],["D2","step[DECODE bs=1024]",[[764.022,803.5462,1],[803.5487,806.3514,2]],27194]],[431.616606,295.59364899999997,21.794742999999997]],["sglang","with_stack",2,811.874069,13,[["P \u00d7 2","step[EXTEND bs=2 toks=8192]",[[6.5073,6.5089,0],[6.9565,6.9582,0],[7.2208,7.2722,0],[7.3835,7.4571,0],[8.8728,8.8953,0],[9.0856,9.1061,0],[9.2151,222.1601,0]],null],["P \u00d7 1","step[EXTEND bs=1 toks=4096]",[[222.2154,222.2392,0],[223.492,223.5044,0],[223.6928,223.7022,0],[223.8229,333.6626,0]],null],["D1 \u00d7 3","step[DECODE bs=3072]",[[336.4379,336.4423,1],[336.8246,337.2221,1],[337.5099,337.511,1],[337.8436,337.8783,1],[338.0966,447.5026,1],[447.5041,456.0331,2]],40969],["D2 \u00d7 3","step[DECODE bs=3072]",[[456.0354,566.0987,1],[566.1,574.5064,2]],43977],["P \u00d7 1","step[EXTEND bs=1 toks=4096]",[[574.5259,574.55,0],[575.8266,575.8384,0],[576.0295,576.039,0],[576.1657,686.2435,0]],null],["D1","step[DECODE bs=1024]",[[714.869,714.8726,1],[715.6306,715.773,1],[716.1718,716.1727,1],[716.4874,716.4885,1],[716.9436,716.945,1],[717.1168,756.5197,1],[756.5211,759.3862,2]],54558],["D2","step[DECODE bs=1024]",[[759.3874,798.9877,1],[798.9901,801.8146,2]],56024]],[431.057452,296.206279,21.813492]],["sglang","with_stack",3,809.508208,13,[["P \u00d7 2","step[EXTEND bs=2 toks=8192]",[[5.9376,5.9391,0],[6.3718,6.3738,0],[6.6165,6.6672,0],[6.7763,6.8576,0],[8.2189,8.241,0],[8.4213,8.4423,0],[8.549,221.2598,0]],null],["P \u00d7 1","step[EXTEND bs=1 toks=4096]",[[221.3146,221.339,0],[222.688,222.7004,0],[222.8984,222.9078,0],[223.0377,332.9614,0]],null],["D1 \u00d7 3","step[DECODE bs=3072]",[[335.6925,335.697,1],[336.1029,336.1931,1],[336.3025,336.5424,1],[336.8421,336.8431,1],[337.1885,337.2221,1],[337.4343,337.4359,1],[337.5361,446.7111,1],[446.7126,455.2562,2]],69799],["D2 \u00d7 3","step[DECODE bs=3072]",[[455.2587,565.1593,1],[565.1608,573.5637,2]],72807],["P \u00d7 1","step[EXTEND bs=1 toks=4096]",[[573.5831,573.6085,0],[574.8976,574.9093,0],[575.1002,575.1098,0],[575.2288,685.5945,0]],null],["D1","step[DECODE bs=1024]",[[713.212,713.2155,1],[713.9735,714.1156,1],[714.5154,714.5163,1],[714.8418,714.8431,1],[715.0922,754.5714,1],[754.5727,757.4323,2]],83388],["D2","step[DECODE bs=1024]",[[757.4333,797.0281,1],[797.0306,799.8377,2]],84854]],[431.183125,295.888088,21.798195]],["vllm-gr","no_stack",1,864.78737,7,[["P \u00d7 4","execute_context_4(16384)_generation_0(0)",[[5.1938,5.6367,0],[5.8737,5.9439,0],[6.2625,6.418,0],[6.5977,6.6012,0],[6.723,6.7238,0],[6.8921,6.918,0],[7.0479,7.2651,0],[8.0271,420.2478,0]],null],["D1 \u00d7 4","execute_context_0(0)_generation_4(4)",[[420.2506,543.2484,1],[543.2498,554.1313,2],[554.1359,556.1133,1],[556.1147,568.4598,2],[568.4646,570.4382,1],[570.4398,581.1969,2],[581.2015,583.1787,1],[583.1803,591.3717,2],[591.3761,593.3528,1],[593.3541,599.4386,2],[599.4433,601.412,1],[601.4133,605.8288,2],[605.8331,607.8029,1],[607.8042,615.4004,2],[615.4047,617.376,1],[617.3774,622.1214,2],[622.1259,624.0934,1],[624.0948,627.2945,2],[627.2989,629.2683,1],[629.2697,633.4429,2],[633.4478,634.9793,1],[634.9807,641.6419,2]],7485],["D2 \u00d7 4","execute_context_0(0)_generation_4(4)",[[641.6449,764.7809,1],[764.7824,775.7574,2],[775.7618,777.7378,1],[777.7391,790.3161,2],[790.3203,792.2966,1],[792.2981,803.4727,2],[803.4769,805.4465,1],[805.4488,813.9394,2],[813.9434,815.9128,1],[815.9142,822.506,2],[822.5103,824.48,1],[824.4814,828.8059,2],[828.8113,830.78,1],[830.7824,837.9711,2],[837.9754,839.9441,1],[839.9454,844.1103,2],[844.1147,846.0852,1],[846.0866,849.6152,2],[849.6202,851.5891,1],[851.5903,855.4791,2],[855.4839,857.0162,1],[857.0177,861.4103,2]],9916]],[410.560666,283.042109,156.111686]],["vllm-gr","no_stack",2,863.125718,7,[["P \u00d7 4","execute_context_4(16384)_generation_0(0)",[[3.9259,4.4124,0],[4.6427,4.7209,0],[5.0839,5.2802,0],[5.503,5.5066,0],[5.6349,5.6357,0],[5.8247,5.8539,0],[5.9911,6.2336,0],[6.9418,418.8558,0]],null],["D1 \u00d7 4","execute_context_0(0)_generation_4(4)",[[418.8587,542.1743,1],[542.1756,553.0632,2],[553.0673,555.0364,1],[555.0378,567.4124,2],[567.4176,569.3855,1],[569.388,580.0454,2],[580.0495,582.0182,1],[582.0195,590.0192,2],[590.0233,591.9933,1],[591.9947,598.3256,2],[598.3301,600.301,1],[600.3024,604.7913,2],[604.7959,606.7644,1],[606.7659,614.8717,2],[614.8765,616.8468,1],[616.8492,621.9571,2],[621.9615,623.9308,1],[623.9323,627.0639,2],[627.0684,629.0377,1],[629.039,632.9323,2],[632.9378,634.4737,1],[634.4761,641.0235,2]],18982],["D2 \u00d7 4","execute_context_0(0)_generation_4(4)",[[641.0265,764.3094,1],[764.3119,775.3023,2],[775.307,777.2758,1],[777.2773,789.8905,2],[789.8953,791.8646,1],[791.8661,803.3112,2],[803.3168,805.2858,1],[805.2883,813.979,2],[813.9836,815.9515,1],[815.9529,822.0306,2],[822.0351,824.0027,1],[824.0043,828.397,2],[828.4013,830.3732,1],[830.3745,838.1764,2],[838.1813,840.1604,1],[840.1618,844.4682,2],[844.4726,846.4495,1],[846.4518,849.7243,2],[849.7287,851.7055,1],[851.7071,854.7332,2],[854.7379,856.2741,1],[856.2754,860.1225,2]],21413]],[410.268279,283.50807000000003,155.746264]],["vllm-gr","no_stack",3,862.904148,7,[["P \u00d7 4","execute_context_4(16384)_generation_0(0)",[[3.5737,3.9249,0],[4.137,4.2067,0],[4.535,4.7102,0],[4.9433,4.9468,0],[5.0575,5.0583,0],[5.1997,5.2215,0],[5.3378,5.5324,0],[6.1476,418.0629,0]],null],["D1 \u00d7 4","execute_context_0(0)_generation_4(4)",[[418.0657,541.0551,1],[541.0565,551.9276,2],[551.9323,553.9009,1],[553.9025,566.2752,2],[566.2796,568.2585,1],[568.26,579.1432,2],[579.1476,581.1233,1],[581.1246,589.1319,2],[589.1365,591.1138,1],[591.1163,597.5573,2],[597.5621,599.539,1],[599.5407,604.0625,2],[604.0666,606.0429,1],[606.0442,614.8261,2],[614.8314,616.808,1],[616.8103,621.6459,2],[621.6498,623.6244,1],[623.6257,626.6793,2],[626.6835,628.6606,1],[628.6621,632.7627,2],[632.7673,634.3035,1],[634.305,640.9201,2]],30479],["D2 \u00d7 4","execute_context_0(0)_generation_4(4)",[[640.9231,763.8427,1],[763.845,774.8894,2],[774.8941,776.8694,1],[776.8708,789.5387,2],[789.5435,791.5198,1],[791.5212,803.0087,2],[803.0134,804.9925,1],[804.9938,814.118,2],[814.1226,816.0981,1],[816.0996,822.1544,2],[822.159,824.1376,1],[824.1398,828.4169,2],[828.4212,830.3986,1],[830.4,838.2148,2],[838.2194,840.1991,1],[840.2007,844.2365,2],[844.2418,846.2201,1],[846.2223,849.2108,2],[849.2155,851.1936,1],[851.195,854.3419,2],[854.3462,855.883,1],[855.8843,859.6923,2]],32910]],[410.253509,282.918748,156.68995199999998]],["vllm-gr","with_stack",1,877.353655,7,[["P \u00d7 4","execute_context_4(16384)_generation_0(0)",[[13.7027,13.9549,0],[14.0977,14.3689,0],[14.9173,15.0105,0],[15.672,15.6756,0],[15.8191,15.827,0],[15.9296,15.9331,0],[16.2486,16.2521,0],[16.4684,16.4692,0],[16.6788,16.7096,0],[16.925,16.9923,0],[17.0962,17.0986,0],[17.2314,17.3335,0],[19.4015,431.4332,0]],null],["D1 \u00d7 4","execute_context_0(0)_generation_4(4)",[[431.436,554.366,1],[554.368,565.2041,2],[565.2086,567.1811,1],[567.1823,579.5447,2],[579.5494,581.5228,1],[581.525,592.1561,2],[592.1605,594.1355,1],[594.1366,602.0926,2],[602.0975,604.0705,1],[604.0717,610.2821,2],[610.2868,612.2623,1],[612.2636,616.6966,2],[616.7012,618.6778,1],[618.6802,626.4162,2],[626.4206,628.3937,1],[628.3949,633.0981,2],[633.1027,635.0753,1],[635.0774,638.2724,2],[638.2769,640.2506,1],[640.2517,644.4237,2],[644.4284,645.9622,1],[645.9634,652.6822,2]],7485],["D2 \u00d7 4","execute_context_0(0)_generation_4(4)",[[652.685,775.5782,1],[775.5797,786.4358,2],[786.4403,788.4153,1],[788.4165,800.982,2],[800.9868,802.96,1],[802.9623,814.2064,2],[814.2109,816.1847,1],[816.1869,825.2408,2],[825.2452,827.2202,1],[827.2217,833.6123,2],[833.6164,835.5884,1],[835.5899,839.8798,2],[839.8851,841.8581,1],[841.8604,849.2244,2],[849.2287,851.2055,1],[851.2066,855.4005,2],[855.4052,857.3781,1],[857.3793,860.8881,2],[860.8929,862.8691,1],[862.8704,866.7275,2],[866.7317,868.266,1],[868.2673,872.5049,2]],9916]],[410.34374699999995,283.153749,156.282524]],["vllm-gr","with_stack",2,873.691973,7,[["P \u00d7 4","execute_context_4(16384)_generation_0(0)",[[9.7276,10.3974,0],[10.8375,10.9288,0],[11.5443,11.5479,0],[11.7018,11.7094,0],[11.822,11.8255,0],[12.1526,12.1561,0],[12.3296,12.3303,0],[12.5392,12.5696,0],[12.7667,12.9287,0],[13.0658,13.1641,0],[14.239,426.9554,0]],null],["D1 \u00d7 4","execute_context_0(0)_generation_4(4)",[[426.9583,549.9382,1],[549.9394,560.7474,2],[560.7518,562.7231,1],[562.7244,575.1021,2],[575.1076,577.0796,1],[577.0818,587.8108,2],[587.8152,589.7858,1],[589.7871,598.2669,2],[598.2711,600.2452,1],[600.2465,606.564,2],[606.5684,608.5433,1],[608.5447,613.0501,2],[613.0543,615.03,1],[615.0323,622.8188,2],[622.823,624.7967,1],[624.7989,629.6855,2],[629.6903,631.6651,1],[631.6667,634.8564,2],[634.8612,636.8356,1],[636.8369,640.7521,2],[640.7576,642.293,1],[642.2951,648.8189,2]],18982],["D2 \u00d7 4","execute_context_0(0)_generation_4(4)",[[648.8217,771.7771,1],[771.7792,782.6742,2],[782.6788,784.6502,1],[784.6515,797.2875,2],[797.292,799.2633,1],[799.2645,810.7137,2],[810.7192,812.6933,1],[812.6955,821.6405,2],[821.6452,823.6199,1],[823.6212,830.3992,2],[830.4038,832.3795,1],[832.3807,836.6462,2],[836.6507,838.6263,1],[838.6274,846.8125,2],[846.8173,848.7922,1],[848.7946,853.2489,2],[853.2535,855.2282,1],[855.2305,858.5903,2],[858.5949,860.5697,1],[860.571,863.5659,2],[863.5705,865.1063,1],[865.1075,869.0394,2]],21413]],[411.053251,283.27669799999995,157.173212]],["vllm-gr","with_stack",3,871.890151,7,[["P \u00d7 4","execute_context_4(16384)_generation_0(0)",[[9.4124,10.0014,0],[10.4502,10.5375,0],[11.1085,11.1121,0],[11.265,11.2728,0],[11.3889,11.3925,0],[11.7437,11.7472,0],[11.9034,11.9043,0],[12.0941,12.1217,0],[12.2991,12.4507,0],[12.5698,12.6675,0],[13.7696,425.8954,0]],null],["D1 \u00d7 4","execute_context_0(0)_generation_4(4)",[[425.8982,548.7503,1],[548.7525,559.7778,2],[559.7826,561.7569,1],[561.7582,574.0836,2],[574.0887,576.0639,1],[576.0651,586.8732,2],[586.8779,588.8527,1],[588.8551,597.096,2],[597.1005,599.0751,1],[599.0773,605.4793,2],[605.484,607.4587,1],[607.4608,611.9151,2],[611.9199,613.8949,1],[613.8962,621.8655,2],[621.8712,623.8426,1],[623.8448,628.671,2],[628.6758,630.6471,1],[630.6491,633.6802,2],[633.6847,635.657,1],[635.6584,639.7896,2],[639.7941,641.328,1],[641.3292,648.0095,2]],30479],["D2 \u00d7 4","execute_context_0(0)_generation_4(4)",[[648.0123,771.0008,1],[771.003,781.9476,2],[781.9523,783.9272,1],[783.9292,796.5656,2],[796.5701,798.5443,1],[798.5454,810.0075,2],[810.012,811.9862,1],[811.9879,820.7492,2],[820.7539,822.727,1],[822.7296,829.2659,2],[829.2703,831.241,1],[831.2432,835.5589,2],[835.5632,837.5348,1],[837.5361,845.383,2],[845.3872,847.358,1],[847.3594,851.3984,2],[851.4036,853.375,1],[853.3772,856.3774,2],[856.3817,858.3533,1],[858.3547,861.49,2],[861.4942,863.0273,1],[863.0288,866.8495,2]],32910]],[410.430616,283.16479200000003,156.158174]]], $=id=>document.getElementById(id);
+const text=(x,y,n,c='#304e5d',a='middle',sz=13)=>'<text x="'+x+'" y="'+y+'" text-anchor="'+a+'" fill="'+c+'" font-size="'+sz+'">'+n+'</text>';
+const rect=(x,y,w,h,c,tip)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+c+'"><title>'+tip+'</title></rect>';
+const colors=['#3c72a4','#0b8d82','#d26528'];
+function drawPhases(values){
+ const labels=['P · 预填充与首轮选词','D · 解码前向与词表投影','解码选词与状态更新'];
+ const baseline=259,scale=0.46;
+ let svg='';
+ for(let v=0;v<=500;v+=100){
+  const y=baseline-v*scale;
+  svg+=text(70,y+5,v+(v===500?' ms':''),'#526b76','end',14)+rect(84,y,963,1,v?'#e1e9ed':'#9db3bd','');
+ }
+ labels.forEach((label,i)=>{
+  const center=244+i*321;
+  svg+=text(center,317,label,'#122d3b','middle',16);
+  ['vllm-gr','sglang'].forEach((fw,j)=>{
+   const x=center+(j?48:-48),v=values[fw][i],h=v*scale;
+   const name=['vLLM-GR','SGLang'][j],tip=name+' · '+label+' · '+v.toFixed(3)+' ms';
+   svg+='<g data-fw="'+fw+'" data-phase="'+i+'" aria-label="'+tip+'">'+
+    rect(x-46,baseline-h,92,h,colors[i],tip)+
+    text(x,baseline-h-9,v.toFixed(2),'#122d3b','middle',17)+
+    text(x,baseline+23,name,'#405c69','middle',14)+'</g>';
+  });
+ });
+ $('phases').innerHTML=svg;
+ $('phaseMode').textContent=$('mode').selectedOptions[0].text+'　/　'+$('batch').selectedOptions[0].text+'　/　ms';
+}
+function draw(){
+ let s='',rows='',x=t=>125+t;
+ for(let a=0;a<=900;a+=100)s+=rect(x(a),36,1,165,'#e1e9ed','')+text(x(a),24,a+(a===0?' ms':''));
+ let i=0;
+ const values={};
+ for(let [fw,m,b,api,stream,steps,ms] of data.slice().reverse()){
+ if(m!=$('mode').value||b!=$('batch').value)continue;
+ values[fw]=ms;
+ let y=72+85*i++;
+ s+=text(4,y+12,fw=='sglang'?'SGLang':'vLLM-GR','#112f41','start',16)+text(4,y+32,api.toFixed(2)+' ms','#526b76','start')+rect(x(0),y,api,32,'#e9edf0','API');
+ for(const [label,n,bins,g] of steps){
+ const a=bins[0][0],z=bins.at(-1)[1];
+ s+=text(x((a+z)/2),y-9,label,'#304e5d','middle',12);
+ for(const [lo,hi,ty] of bins)s+=rect(x(lo),y,hi-lo,32,colors[ty],n+' · '+lo.toFixed(2)+'–'+hi.toFixed(2)+' ms');
+ rows+='<tr>'+[fw,n,stream,a.toFixed(2),z.toFixed(2),g||'—'].map(v=>'<td>'+v+'</td>').join('')+'</tr>';
+ }}
+ $('plot').innerHTML=s;$('steps').innerHTML=rows;
+ drawPhases(values);
+}
+$('mode').onchange=$('batch').onchange=draw;draw();
+const sliceTimes=[10.034433333333334, 11.624266666666665, 10.1941135, 7.712865166666667, 5.5791435, 3.5173466666666666, 6.9548638333333335, 3.6573201666666666, 2.3542826666666667, 2.8411851666666665, 2.4455521666666664];
+function showPiece(i){
+ const start=i*16384, width=i===10?12544:16384;
+ const fmt=v=>v.toLocaleString('en-US');
+ $('piece-title').textContent='第 '+(i+1)+' 片 · Token ID 范围';
+ $('piece-range').textContent=fmt(start)+' – '+fmt(start+width-1);
+ $('piece-size').textContent='4,096 × '+fmt(width);
+ $('piece-time').textContent=sliceTimes[i].toFixed(2)+' ms';
+ Array.from($('vocab-strip').children).forEach((el,j)=>el.setAttribute('aria-pressed',String(j===i)));
+}
+sliceTimes.forEach((v,i)=>{
+ const btn=document.createElement('button');
+ btn.type='button';btn.textContent=i+1;btn.setAttribute('aria-label','第 '+(i+1)+' 片');
+ btn.onclick=()=>showPiece(i);
+ $('vocab-strip').append(btn);
+});
+showPiece(0);
+document.querySelectorAll('.d-line').forEach(el=>el.innerHTML='<i></i>'.repeat(11));
+$('slices').innerHTML=sliceTimes.map((v,i)=>{let x=52+i*95,h=v*10;return rect(x-32,148-h,64,h,i<3?'#cc5b24':'#eab088','第 '+(i+1)+' 片')+text(x,140-h,v.toFixed(2))+text(x,169,'#'+(i+1))}).join('')
+function sgSelect(id,initial,update){
+ const buttons=Array.from($(id).querySelectorAll('button'));
+ function select(i){
+  buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+  update(i);
+ }
+ buttons.forEach((b,i)=>b.onclick=()=>select(i));
+ select(initial);
+}
+sgSelect('sg-stage',1,i=>{
+ const pre=i===0;
+ $('sg-input').textContent=pre?'1 × 176,384':'1,024 × 176,384';
+ $('sg-input-note').textContent=pre?'只取输入序列末尾的隐藏状态':'每行覆盖完整词表';
+ $('sg-pool').textContent=pre?'2,048 个候选':'2,097,152 个候选';
+ $('sg-pool-note').textContent=pre?'1 行 × 2,048 个':'1,024 行 × 每行 2,048 个';
+ $('sg-choice').textContent=['初始化 Beam','组内联合选择','最终排序'][i];
+ $('sg-count').textContent=['建立 1,024 条路径','保留 1,024 条路径','返回 1,024 条路径'][i];
+ $('sg-action').textContent=['分配 1,023 个成员行','更新父 Beam 和 KV 映射','生成结束，无需重排 KV'][i];
+ $('sg-detail').textContent=[
+ 'Prefill 只用首行生成第 1 个 token。select_leader_prefill 选出首轮候选，并将它们扩展成 1,024 条路径。',
+ 'Decode 1 生成第 2 个 token。joint_select 先按累计分数取前 2,048 个。本次忽略 EOS 且无其他停止词，直接保留前 1,024 条继续解码。',
+ 'Decode 2 生成第 3 个 token。已达到指定长度，select_final_topk 直接从组内候选中取前 1,024 条作为最终结果。'][i];
+});
+sgSelect('sg-scenario',0,i=>{
+ const history=[-0.50,i?-0.95:-1.50];
+ const fmt=x=>x.toFixed(2).replace('-','−');
+ const entries=[[-0.60,-1.10],[-0.25,-2.00]].flatMap((scores,g)=>scores.map((v,j)=>({g,v,name:'AB'[g]+'₁₂'[j],total:history[g]+v})));
+ const winners=entries.slice().sort((a,b)=>b.total-a.total).slice(0,2);
+ $('sg-scores').innerHTML=history.map((h,g)=>'<div><b>父路径 '+('AB'[g])+'　历史分 '+fmt(h)+'</b>'+entries.filter(e=>e.g===g).map(e=>'<p class="'+(winners.includes(e)?'picked':'')+'"><b>'+e.name+'</b><span>'+fmt(h)+' + ('+fmt(e.v)+') = '+fmt(e.total)+'</span><span>'+(winners.includes(e)?'入选':'淘汰')+'</span></p>').join('')+'</div>').join('');
+ $('sg-answer').textContent=i?'B₁ 的当前分仍为 −0.25，历史分提高后累计分变为 −1.20，超过 A₂。最终保留 A₁ 和 B₁。':'B₁ 的当前分最高，但累计分只有 −1.75，低于 A₂ 的 −1.60。最终保留 A₁ 和 A₂，两条都来自父路径 A。';
+});
+</script><div class="pk-turn"><a href="benchmark.html">← 首轮对比</a><a href="optimization.html">优化方案 →</a></div>
+</body></html>

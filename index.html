@@ -148,6 +148,8 @@ footer .i{width:15px;height:15px;transform:rotate(-90deg)}
 }
 @media (prefers-reduced-motion:no-preference){.call,.group a,.group a .i{transition:background .16s ease,color .16s ease,transform .16s ease}}
 @media print{.chip,.headlinks,.search,.quick,.actions,footer{display:none}.hero{background:#fff;margin:0;color:#122b3b}.hero-copy{padding:12px 0;max-width:none}.hero p,.kicker,.kicker strong{color:#122b3b}body{background:white}.group{break-inside:avoid}}
+#h20{--main:var(--accent);--tag:var(--soft)}
+@media(max-width:670px){.quick a{white-space:nowrap}.quick a[href="#tools"]{flex:0.65}}
 </style>
 </head>
 <body id="top">
@@ -200,6 +202,7 @@ footer .i{width:15px;height:15px;transform:rotate(-90deg)}
     </div>
   </div>
   <nav id="quick" class="quick" aria-label="跳到分类">
+    <a href="#h20">框架对比</a>
     <a href="#tools">工具</a>
     <a href="#design">优化方案</a>
     <a href="#analysis">性能分析</a>
@@ -207,6 +210,12 @@ footer .i{width:15px;height:15px;transform:rotate(-90deg)}
   </nav>
   <p id="matches" role="status" hidden></p>
   <div class="directory" id="entries">
+    <section class="group guide" id="h20" aria-labelledby="title-h20">
+      <h3 id="title-h20"><svg class="i" aria-hidden="true"><use href="#i-bars"/></svg><span>框架对比</span><small>1 项</small></h3>
+      <ul>
+        <li data-tags="vLLM-GR SGLang OneRec-1.7B GPU H20 CUDA Beam Search Top-K 选词 分片 投影 性能 基准测试 优化方案 性能分析 profiling 1124 1315 1317"><a href="vllm-gr/pk-sglang-20261217/index.html"><span><b>vLLM-GR 与 SGLang 离线延迟对比</b><em>OneRec · H20 单卡实测、瓶颈分析、词表分片优化与 14 组复测</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+      </ul>
+    </section>
     <section class="group guide" id="tools" aria-labelledby="title-tools">
       <h3 id="title-tools"><svg class="i" aria-hidden="true"><use href="#i-branch"/></svg><span>工具</span><small>1 项</small></h3>
       <ul>
@@ -273,7 +282,7 @@ const groups=Array.from(document.querySelectorAll('.group'),el=>({
   el,
   count:el.querySelector('small'),
   items:Array.from(el.querySelectorAll('li'),li=>({
-    li,terms:tidy([el.querySelector('h3 span').textContent,li.textContent,li.dataset.tags,el.id==='tools'?'':'Qwen3-30B-A3B vllm-gr Ascend 950DT NPU'].join(' '))
+    li,terms:tidy([el.querySelector('h3 span').textContent,li.textContent,li.dataset.tags,el.classList.contains('guide')?'':'Qwen3-30B-A3B vllm-gr Ascend 950DT NPU'].join(' '))
   }))
 }));
 function update(){

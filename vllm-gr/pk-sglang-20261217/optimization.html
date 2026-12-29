@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>如何减少宽 Beam 的跨片归并 · RFC #1315 与 PR #1317</title>
+<meta name="description" content="H20 上对照固定 128 MiB 与启动自适应词表投影。按实测形状查看分片数、端到端时延和 KV 容量。">
+<link rel="stylesheet" href="pk.css">
+</head><body>
+<div class="pk-mast"><div><a class="pk-home" href="../../index.html"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 3 2 10l7 7M2 10h16"/></svg> 笔记首页</a><span class="pk-label">OneRec <i>/</i> H20</span><div role="navigation" aria-label="专题导航"><a href="index.html">专题概览</a><a href="benchmark.html">首轮对比</a><a href="profile.html">瓶颈分析</a><a href="optimization.html" aria-current="page">优化方案</a><a href="retest.html">同卡复测</a></div></div></div>
+
+<main class="paper">
+<div class="cover">
+<div class="inside optlead">
+<div class="rubric">OneRec-1.7B <i></i> CUDA Beam Search <i></i> RFC #1315</div>
+<h1>把 11 片词表合成一次投影</h1>
+<p>在 Batch 4、Beam 1,024 的解码中，每轮需要为 4,096 行隐藏状态计算词表分数。旧策略用小缓冲区反复投影和归并。新策略在启动时确定可用显存，用更宽的投影减少重复工作，继续使用 i64 选词。</p>
+<div class="refs"><a href="https://github.com/vllm-project/vllm-gr/issues/1315">设计讨论 · RFC #1315 ↗</a><a href="https://github.com/vllm-project/vllm-gr/pull/1317">实现 · PR #1317 ↗</a></div>
+</div></div>
+<div class="inside">
+<section class="chapter">
+<div class="eyebrow">01　投影与归并</div>
+<div class="pair"><h2>同一张词表，分几次算？</h2><div id="shapes" class="seg" role="group" aria-label="实测解码形状">
+<button data-shape="4/1024" aria-pressed="true">B4 · W1024</button>
+<button data-shape="1/1024" aria-pressed="false">B1 · W1024</button>
+<button data-shape="4/512" aria-pressed="false">B4 · W512</button>
+</div></div>
+<p class="explain">选择复测中的形状。色块宽度表示一次投影覆盖的词表列数。三种形状均使用 176,384 列词表和 BF16 分数，固定生成 3 个 token，预填充产生首个 token，随后解码两轮。</p>
+<div class="box projection" aria-live="polite">
+<div class="pair"><h3>GR · 128 MiB 旧策略</h3><b id="ref-plan">每轮 11 片</b></div>
+<div id="stripe" class="stripe"></div>
+<p id="ref-note"></p>
+<div class="pair"><h3>GR · 自动策略</h3><b class="teal">每轮 1 次完整投影</b></div>
+<div class="stripe whole"><span>176,384 列</span></div>
+<p id="auto-note"></p>
+<div class="summary" id="logic"></div>
+</div>
+<p class="fine">旧策略片数由原公式计算，B4 · W1024 的 22 次归并另有<a href="profile.html#merges">原始采样统计</a>。自动组的投影宽度来自启动记录。按片数推导的调用次数不等于复测时重新采集的内核次数。</p>
+</section>
+<section class="chapter" id="impact">
+<div class="eyebrow">02　收益与代价</div><h2>省下多少时间，占用多少 KV 容量？</h2>
+<p class="explain">两组 GR 均来自同一提交 <code>fbc11825</code>，固定 i64、候选宽度和 Beam 更新规则。下表随上方形状切换，只比较 14 组主表内的实测均值，单位为 ms。</p>
+<div class="measures"><div><small>当前请求的完整 logits</small><b id="actual"></b></div><div><small>自动组共享预留</small><b id="reserved"></b></div><div><small>KV 容量变化 · token</small><b id="capacity"></b></div></div>
+<div class="pan" tabindex="0" role="region" aria-label="按输入和缓存状态查看复测"><table><thead><tr><th>输入</th><th>缓存</th><th>旧策略</th><th>自动</th><th>节省时间</th><th>均值降幅</th><th>同卡 SGLang</th></tr></thead><tbody id="impact-rows"></tbody></table></div>
+<p class="fine">点击输入长度查看逐批对照。共享缓冲区按允许的最大批量预留，按实际行数使用。KV 容量为引擎可容纳的 token 数，无法直接换算成线上并发量。</p>
+</section>
+<section class="chapter">
+<div class="eyebrow">03　实现路径</div><h2>先算容量，再让启动校准决定是否启用</h2>
+<div class="steps">
+<article><span>1</span><div><h3>识别可用路径</h3><p>在无约束 CUDA Decode 中，使用 i64、受支持的转置输出头、TP 和 PP 都为 1，且没有分阶段 SID 词表。达到行数门槛的形状才进入规划。直接切换 <code>flash_wide</code> 无法解决首轮的 4,096 行案例，那次快照的上限为 2,048 行。</p></div></article>
+<article><span>2</span><div><h3>给 KV 留足空间</h3><p>原生显存分析完成后，计算预估 KV 字节数的 5% 和保留满批上下文后的余量，取两者中更小的一项。扣除新增转置权重占用，再按完整投影大小封顶。5% 是规划上限，实际 KV 容量还受块对齐等因素影响。</p></div></article>
+<article><span>3</span><div><h3>选择片宽并校准</h3><p>整表可容纳时优先试整表，否则在预算、对齐与归并限制内选取更宽的分片。对需要校准的最大宽度批量档位，用相同隐藏状态和实际权重核对候选 ID、数量、掩码与分数，再交替计时。若结果不符或中位数改善不超过 2%，沿用旧路径。这一门槛针对局部校准。</p></div></article>
+<article><span>4</span><div><h3>用端到端数据做判断</h3><p>候选数、归一化、历史得分和父路径更新都可能影响最终结果。正式复测关闭 profiler，同时比较均值、分位数与逐批差异。原先采样中的 133.46 ms 只能说明潜在开销，实际省时需以同版本接口测量为准。</p></div></article>
+</div>
+<div class="policy"><div><h3>显式复现旧策略</h3><code>head_slice="auto"<br>head_slice_max_mb=128</code><p>控制组用旧公式选片宽。参数名中的 auto 在这里对应原策略。</p></div>
+<div><h3>使用测量版本的默认规划</h3><code>topk_select="i64"</code><p>省略 <code>head_slice</code> 和 <code>head_slice_max_mb</code>。检查启动记录中的实际列数、共享缓冲区和最终 KV 容量。</p></div></div>
+<p class="fine">策略说明依据 <a href="https://github.com/vllm-project/vllm-gr/pull/1317">PR #1317</a> 和本轮运行记录。首轮设想的替换 Top-K 算子、按请求行拆分投影、融合 Top-K 与归一化均未在此次对照中单独验证。</p>
+</section>
+<section class="chapter">
+<div class="eyebrow">04　候选一致性</div><h2>完整候选集合出现一次变化</h2>
+<p class="explain">在 14,000 对请求中，首选结果与前 100 名集合都一致。511 对的候选顺序或成员发生变化，其中 1 对的完整集合不同。两组较早的 B4 · L4096 · W1024 数据用独立复跑补充集合核对，其余 12 组直接核对主测候选。</p>
+<div class="box boundary"><h3>第 532 条请求的第 1,024 名</h3>
+<p>B1 · 输入 4,096 · Beam 1,024 · 前缀未命中。下表只列发生替换的末位候选。</p>
+<div class="pan" tabindex="0"><table><thead><tr><th>配置</th><th>3 个 token ID</th><th>累计分数</th></tr></thead><tbody><tr><td>GR 128 MiB</td><td><code>74866 106 30844</code></td><td>-15.85701084</td></tr><tr><td>GR 自动</td><td><code>13846 242 9722</code></td><td>-15.85700989</td></tr></tbody></table></div>
+<p class="fine">只核对 GR 两种策略。真实业务 Recall 与不同框架间的输出一致性需要独立测试。</p></div>
+<div class="downloads"><a href="data/candidates.csv" download>候选统计</a><a href="data/boundaries.csv" download>边界差异</a><a href="retest.html?case=1/4096/1024/miss#detail">查看对应场景 ↗</a></div>
+</section></div></main>
+<script>
+const snapshots={"1/1024":{"rows":[["1/1024/1024/miss",1024,"miss",133.705125,108.515133,103.640369],["1/1024/1024/hit",1024,"hit",116.177822,90.992316,96.226342],["1/4096/1024/miss",4096,"miss",224.969377,202.480749,203.411943],["1/4096/1024/hit",4096,"hit",126.616066,104.043427,112.327901],["1/8192/1024/miss",8192,"miss",369.077006,346.607062,360.683524],["1/8192/1024/hit",8192,"hit",142.847185,120.10527,132.373328],["1/10240/1024/hit",10240,"hit",151.448824,129.024549,143.536111]],"actual":1024,"columns":[29696,29696,29696,29696,29696,27904],"reserved":1378.0,"kv0":816128,"kv1":803328},"4/512":{"rows":[["4/1024/512/miss",1024,"miss",255.203969,236.638964,253.784283]],"actual":2048,"columns":[29696,29696,29696,29696,29696,27904],"reserved":689.0,"kv0":836096,"kv1":829440},"4/1024":{"rows":[["4/1024/1024/miss",1024,"miss",512.598632,403.723811,407.796053],["4/1024/1024/hit",1024,"hit",426.303625,317.12796,351.930498],["4/4096/1024/miss",4096,"miss",861.054987,763.561576,780.792904],["4/4096/1024/hit",4096,"hit",459.994447,362.553258,411.050965],["4/8192/1024/hit",8192,"hit",519.915899,424.838902,485.094797],["4/10240/1024/hit",10240,"hit",551.934807,455.977641,521.390773]],"actual":4096,"columns":[16384,16384,16384,16384,16384,16384,16384,16384,16384,16384,12544],"reserved":1378.0,"kv0":816128,"kv1":803328}};
+const el=id=>document.getElementById(id);
+const n=x=>Number(x).toLocaleString('en-US');
+function draw(shape){
+ const info=snapshots[shape], {columns,actual,rows,kv0,kv1,reserved}=info;
+ document.querySelectorAll('[data-shape]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.shape===shape)));
+ el('ref-plan').textContent='每轮 '+columns.length+' 片';
+ el('stripe').innerHTML=columns.map((x,i)=>'<span style="flex:'+x+'" title="第 '+(i+1)+' 片 · '+n(x)+' 列">'+(i+1)+'</span>').join('');
+ el('ref-note').textContent=n(actual)+' 行 × 每片 '+n(columns[0])+' 列，末片 '+n(columns.at(-1))+' 列。每轮首片初始化候选，后续各片更新候选，两轮共 '+2*columns.length+' 次归并内核调用。';
+ el('auto-note').textContent='每轮保留全部 '+n(actual)+' 行，一次计算整张词表。无需跨片维护候选，仍然要执行行内 Top-K 和 Beam 更新。';
+ const mib=actual*176384*2/1048576;
+ el('logic').textContent='完整投影占用 '+n(actual)+' 行 × 176,384 列 × 2 字节 = '+n(mib)+' MiB';
+ el('actual').textContent=n(mib)+' MiB';
+ el('reserved').textContent=n(reserved)+' MiB';
+ el('capacity').textContent=n(kv0)+' → '+n(kv1);
+ el('impact-rows').innerHTML=rows.map(([id,length,hit,base,auto,sg])=>'<tr><td><a href="retest.html?case='+id+'#detail">'+n(length)+' ↗</a></td><td>'+hit+'</td><td>'+base.toFixed(2)+'</td><td>'+auto.toFixed(2)+'</td><td>'+(base-auto).toFixed(2)+'</td><td><b class="teal">'+(100*(1-auto/base)).toFixed(2)+'%</b></td><td>'+sg.toFixed(2)+'</td></tr>').join('');
+}
+el('shapes').addEventListener('click',e=>{if(e.target.dataset.shape)draw(e.target.dataset.shape)});
+draw('4/1024');
+</script><div class="pk-turn"><a href="profile.html">← 瓶颈分析</a><a href="retest.html">同卡复测 →</a></div>
+</body></html>
