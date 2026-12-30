@@ -251,7 +251,9 @@ footer a { text-decoration:none; white-space:nowrap }
   summary { padding:6px 0; list-style:none }
   details[open] { padding-bottom:8px }
   .links { margin:10px 0 0 }
-  #feedback,#resume,#setup,#run { font-size:10pt; line-height:1.55 }
+  #rules,#dispatch,#feedback,#resume,#setup,#run { font-size:10pt; line-height:1.55 }
+  #dispatch { padding-top:10px; margin-top:12px }
+  #dispatch .codebox { padding:8px 12px; margin:9px 0 }
   #setup h3 { margin-top:10px }
   #setup .codebox { padding:8px 12px; margin:9px 0 }
   #setup .micro { display:none }
@@ -291,7 +293,7 @@ footer a { text-decoration:none; white-space:nowrap }
     笔记首页<span>工程手记 · 工作流自动化</span>
   </a>
   <div class="meta">
-    <time datetime="2026-12-29" title="初稿发布于 2026 年 12 月 27 日">更新 2026.12.29</time>
+    <time datetime="2026-12-30" title="初稿发布于 2026 年 12 月 27 日">更新 2026.12.30</time>
     <button class="print js-only" type="button" aria-label="打印或存为 PDF" title="打印或存为 PDF">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M6 8V3h12v5M6 18H3V8h18v10h-3M6 14h12v7H6zM16 11h2"/></svg>
       <span>打印文章</span>
@@ -400,7 +402,8 @@ footer a { text-decoration:none; white-space:nowrap }
         </ol>
       </figure>
       <p>这条消息发出时，脚本还会过滤自己发的消息。去掉这层过滤后，我补查了这条记录，让它走完常规检视流程。从 GitHub 发布<a href="https://github.com/vllm-project/vllm-gr/pull/1358#pullrequestreview-6520856022">三条行内评论</a>到飞书换好表情，这次隔了 4 分 35 秒。</p>
-      <p>为什么会有这段间隔？脚本每分钟查一次飞书新消息，另外定时去 GitHub 核对结果。即使评论已经发出，原消息也可能还要等几分钟才会变成 ✅。</p>
+      <p id="polling">为什么会有这段间隔？脚本分开查询飞书和 GitHub。持续监听时，脚本<strong>每 60 秒查一次飞书</strong>，并回查最近 5 分钟的消息，给搜索索引留出时间。</p>
+      <p>加上 👌 后，脚本约 <strong>90 秒</strong>后首次核对 GitHub。若还没有检视结果，投递后的第一小时内每 <strong>2 分 30 秒</strong>重查一次，之后每 <strong>15 分钟</strong>重查一次。网络故障或 API 限流会影响实际等待时间。</p>
       <p class="note"><strong>✅ 表示这次检视已完成。</strong> 有修改建议也会显示 ✅。判断 PR 是否获批或能否合并，仍要看 GitHub 上的实际结果。</p>
     </section>
 
@@ -429,7 +432,9 @@ footer a { text-decoration:none; white-space:nowrap }
         <span class="micro">PR Review/Repair</span>
         <pre><code><i>review pr:</i> https://github.com/vllm-project/vllm-gr/pull/1358</code></pre>
       </div>
-      <p>桌面对话依据个人 <code>AGENTS.md</code>，用 <code>candanzg</code> 账号发布英文评论。每条建议单独写在对应代码行，遇到多个提交时提醒作者合并成一个。没有建议时，只发一条 <code>/approve</code> 评论。</p>
+      <p>我的 <code>AGENTS.md</code> 要求桌面对话使用 <code>candanzg</code> 检视 vllm-gr。每条建议单独写成英文行内评论。若有多个提交，就建议作者合并成一个。有建议时不批准。</p>
+      <p id="approval">对他人创建、仍开放且非草稿的 PR，只有一个提交且完整检视后没有问题时，桌面对话会提交一次正式的 GitHub <strong>Approve</strong>，不另发评论。批准前先核对最新 SHA，若有变化就先检视新版本。批准绑定已检视的提交，同一提交已有有效批准时不会重复操作。</p>
+      <p>自己创建的 PR 也会正常检视。单提交且无建议时，只发一条普通 <code>/approve</code> 评论。监听脚本只读取 GitHub 结果，整个流程不会自动合并 PR。</p>
       <h3>什么时候可以换成 ✅？</h3>
       <p>确认入队后，脚本先在原消息上加 👌，再查 <code>candanzg</code> 在投递后发布的检视结果。一条消息里有多个 PR 时，必须逐个核对成功。只要有一个 PR 被跳过或投递状态不明，整条消息就不会标为完成。</p>
       <p>脚本先加 ✅，再按保存的表情 ID 撤回自己加的 👌，保留手动添加的表情。最后，它会<strong>重新读取原消息上的表情</strong>，确认 ✅ 已出现、脚本加的 👌 已撤回。若这一步失败，脚本会保留同步任务，不会重新发起检视。</p>
@@ -452,7 +457,7 @@ footer a { text-decoration:none; white-space:nowrap }
       <table aria-label="投递后如何核对每个 PR 的检视版本">
         <thead><tr><th scope="col">投递后查到的结果</th><th scope="col">这个 PR 是否完成</th></tr></thead>
         <tbody>
-          <tr><td>正式检视对应投递时的提交，或核对时的最新提交</td><td><span class="pass">已完成</span>，记录实际检视的提交</td></tr>
+          <tr><td>正式检视对应投递时的提交，或核对时的最新提交</td><td><span class="pass">已完成</span>，无正文的 <code>APPROVED</code> 也算</td></tr>
           <tr><td>只检视了两者之间的某次提交</td><td>继续等待，不能据此确认最新提交已经检视</td></tr>
           <tr><td>普通评论全文为 <code>/approve</code></td><td>评论没有提交 ID，只有当前提交仍与投递时一致才算完成</td></tr>
         </tbody>
@@ -500,7 +505,7 @@ lark-cli auth login --scope "search:message im:message.group_msg:get_as_user im:
         <p class="small">飞书应用需启用机器人能力，并开通群消息搜索、读取和表情读写权限。若租户要求审批，请联系管理员。</p>
       </details>
       <h3>第三步，绑定对话并只读试跑</h3>
-      <p>登录 Codex 桌面端，打开或新建专用检视对话。确认工作区里有自己的 <code>AGENTS.md</code>，并已授权对应的 GitHub 账号。可以在目标对话里请 Codex 告诉你当前会话 UUID。</p>
+      <p>登录 Codex 桌面端，打开或新建专用检视对话，授权对应的 GitHub 账号。上文的<a href="#approval">批准规则</a>由个人 <code>AGENTS.md</code> 指定，下载脚本时不会一并复制。换机后请核对自己的规则，再在目标对话里请 Codex 告诉你当前会话 UUID。</p>
       <div class="codebox">
         <span class="micro">PowerShell · 只保存本机绑定，不投递任务</span>
         <button type="button" class="copy js-only" aria-label="复制绑定和只读检查命令">复制</button>
