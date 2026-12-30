@@ -31,6 +31,12 @@ header{background:var(--paper);border-bottom:1px solid var(--line)}
 .brand span{color:var(--sub);font-size:20px;font-weight:500;letter-spacing:-.3px}
 .brand b{color:#90a8b1;font-weight:400}
 .headlinks{gap:26px;font-size:14px;font-weight:580}
+.worklinks{display:flex;align-items:center;justify-content:center;gap:clamp(20px,2.4vw,36px);font-size:14px;font-weight:600}
+.worklinks a{display:flex;align-items:center;gap:7px;min-height:44px;white-space:nowrap}
+.worklinks a:hover{color:var(--accent);text-decoration:underline;text-underline-offset:4px}
+.worklinks .i{width:17px;height:17px;color:var(--accent)}
+.worklinks .compute .i{color:var(--blue)}
+.worklinks .tasks .i{color:var(--orange)}
 .github{gap:8px}.github .i:last-child{width:15px;height:15px;color:var(--sub)}
 .headlinks a:hover,footer a:hover,.reset:hover{color:var(--accent)}
 .switch{border-left:1px solid var(--line);padding-left:17px}
@@ -100,6 +106,9 @@ footer .i{width:15px;height:15px;transform:rotate(-90deg)}
 .guide a span{display:flex;align-items:baseline;gap:22px}
 .guide em{margin-top:0;font-size:14px}
 @media(max-width:1090px){
+ .topline{display:grid;grid-template-columns:1fr auto;grid-template-rows:64px auto}
+ .brand{justify-self:start}
+ .worklinks{grid-area:2/1/3/-1;border-top:1px solid var(--edge);gap:clamp(16px,7vw,72px)}
  .hero-copy{padding-left:36px}.hero p{max-width:27em}.chip{width:54%}
  .directory{gap:14px}.group h3{margin:0 16px}
  .group a{padding:15px 13px 15px 16px}.group li+li a:before{left:16px;right:16px}
@@ -120,6 +129,10 @@ footer .i{width:15px;height:15px;transform:rotate(-90deg)}
  .heading{margin-bottom:13px}h2{font-size:23px}
 }
 @media(max-width:670px){
+ .topline{grid-template-rows:60px auto}
+ .worklinks{justify-content:space-between;gap:6px;font-size:clamp(11px,3.35vw,14px)}
+ .worklinks a{gap:5px}
+ .worklinks .i{width:15px;height:15px}
  .frame{width:calc(100% - 32px)}.topline{min-height:60px}.brand{font-size:18px;gap:8px}.brand span{font-size:17px}
  .brand-mark{width:30px;height:30px}.headlinks{gap:12px}.github span,.github .i:last-child{display:none}
  .switch{padding-left:8px}#theme{width:32px}
@@ -146,6 +159,7 @@ footer .i{width:15px;height:15px;transform:rotate(-90deg)}
  .hero h1{margin-top:26px}.call{padding:0 11px;font-size:13px;gap:6px}.actions{gap:8px}
  .frame{width:calc(100% - 24px)}.quick a{font-size:12px}
 }
+@media(max-width:415px){.worklinks .i{display:none}}
 @media (prefers-reduced-motion:no-preference){.call,.group a,.group a .i{transition:background .16s ease,color .16s ease,transform .16s ease}}
 @media print{.chip,.headlinks,.search,.quick,.actions,footer{display:none}.hero{background:#fff;margin:0;color:#122b3b}.hero-copy{padding:12px 0;max-width:none}.hero p,.kicker,.kicker strong{color:#122b3b}body{background:white}.group{break-inside:avoid}}
 #h20{--main:var(--accent);--tag:var(--soft)}
@@ -174,6 +188,17 @@ footer .i{width:15px;height:15px;transform:rotate(-90deg)}
 <div class="frame topline">
   <a class="brand" href="#top" aria-label="candanzg Notes 首页"><svg class="brand-mark" xmlns="http://www.w3.org/2000/svg" width="36" height="36" fill="none" viewBox="0 0 36 36" aria-hidden="true">
 <rect width="36" height="36" rx="10" fill="#08786d"/><path d="m7 22 11 5.5L29 22M7 17.5 18 23l11-5.5" stroke="#88efcf" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"/><path d="m6 12.5 12-6 12 6-12 6z" fill="#fff"/></svg>candanzg <b>/</b> <span>Notes</span></a>
+  <nav class="worklinks" aria-label="常用链接">
+    <a href="https://buildkite.com/vllm/vllm-gr/builds/" target="_blank" rel="noopener noreferrer">
+      <svg class="i" aria-hidden="true"><use href="#i-layers"/></svg>vLLM-GR builds
+    </a>
+    <a class="compute" href="https://119.29.175.101/dashboard/reservations" target="_blank" rel="noopener noreferrer">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>Compute Hub
+    </a>
+    <a class="tasks" href="https://www.hiascend.com/activities/task-center" target="_blank" rel="noopener noreferrer">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="m8 12 3 3 5-6"/></svg>CANN 任务广场
+    </a>
+  </nav>
   <nav class="headlinks" aria-label="主导航">
     <a href="#directory">笔记目录</a>
     <a class="github" href="https://github.com/candanzg/notes" aria-label="GitHub 笔记仓库"><svg class="i" aria-hidden="true"><use href="#i-git"/></svg><span>GitHub</span><svg class="i" aria-hidden="true"><use href="#i-external"/></svg></a>
