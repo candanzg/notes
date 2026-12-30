@@ -151,6 +151,8 @@ footer .i{width:15px;height:15px;transform:rotate(-90deg)}
 #h20{--main:var(--accent);--tag:var(--soft)}
 @media(max-width:670px){.quick a{white-space:nowrap}.quick a[href="#tools"]{flex:0.65}}
 </style>
+<link rel="stylesheet" href="assets/codex-reset.css">
+<script defer src="assets/codex-reset.js"></script>
 </head>
 <body id="top">
 <svg xmlns="http://www.w3.org/2000/svg" class="icons" width="0" height="0" aria-hidden="true">
@@ -222,6 +224,13 @@ footer .i{width:15px;height:15px;transform:rotate(-90deg)}
         <li data-tags="工程手记 飞书 群聊 代码审查 自动化 工作流 GitHub vllm-gr Lark pull request review Windows 消息识别 去重"><a href="tools/feishu-codex-pr-review.html"><span><b>飞书里 @我，让 Codex 自动检视 PR</b><em>识别群聊中的检视请求，去重并回写结果</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
       </ul>
     </section>
+    <a id="codex-reset" href="https://codex-resets.com/zh-CN" target="_blank" rel="noopener noreferrer"
+       title="在新标签页打开 Codex Resets 中文站">
+      <span class="cr-label">最近一次 CODEX 额度重置</span>
+      <span class="cr-age">查看记录</span>
+      <time class="cr-date"></time>
+      <span class="cr-source">codex-resets.com <svg class="i" aria-hidden="true"><use href="#i-external"/></svg></span>
+    </a>
     <section class="group" id="design" aria-labelledby="title-design">
       <h3 id="title-design"><svg class="i" aria-hidden="true"><use href="#i-layers"/></svg><span>优化方案</span><small>5 项</small></h3>
       <ul>
@@ -303,6 +312,7 @@ function update(){
   result.textContent=raw&&total?'找到 '+total+' 个入口':'';
   result.hidden=!result.textContent;
   byId('quick').hidden=!!raw;
+  byId('codex-reset').hidden=!!raw;
   byId('empty').hidden=!!total;
   clearButton.hidden=search.value.length===0;
   byId('key').hidden=!clearButton.hidden;
