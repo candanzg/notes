@@ -106,7 +106,7 @@
 @media(max-width:850px){.tier-plan ol{grid-template-columns:1fr;gap:8px}.tier-plan li{padding:12px 14px}.tier-plan strong{margin:3px 0}.tier-plan a{margin-top:5px}}
 @media print{.tier-plan ol{grid-template-columns:repeat(3,minmax(0,1fr))}.tier-plan li{padding:8px}.tier-plan a{display:none}}
 
-</style></head><body id="top"><div id="progress"></div><div class="frame"><aside><a class="brand" href="#top"><span aria-hidden="true" class="logo"><i></i><i></i><i></i></span>vLLM-GR</a><div class="kicker">DESIGN REVIEW　/　2026.12</div><nav aria-label="章节导航"><a href="#s01"><span>01</span>决策与范围</a><a href="#s02"><span>02</span>物理分层与放置</a><a href="#s03"><span>03</span>软件分工与接入点</a><a href="#s04"><span>04</span>查询、加载与写回</a><a href="#s05"><span>05</span>页数、容量与时延模型</a><a href="#s06"><span>06</span>用户历史与版本一致性</a><a href="#s07"><span>07</span>故障回退与资源保护</a><a href="#s08"><span>08</span>实施路线与交付物</a><a href="#s09"><span>09</span>验证矩阵与上线判据</a><a href="#s10"><span>10</span>源码基线与相关设计</a></nav><div class="sideActions"><button id="print">打印 / PDF</button><a href="#calc">传输估算</a></div></aside><div class="phone"><a class="brand" href="#top"><span aria-hidden="true" class="logo"><i></i><i></i><i></i></span>vLLM-GR</a><select id="sections" aria-label="跳转到章节"><option value="s01">01　决策与范围</option><option value="s02">02　物理分层与放置</option><option value="s03">03　软件分工与接入点</option><option value="s04">04　查询、加载与写回</option><option value="s05">05　页数、容量与时延模型</option><option value="s06">06　用户历史与版本一致性</option><option value="s07">07　故障回退与资源保护</option><option value="s08">08　实施路线与交付物</option><option value="s09">09　验证矩阵与上线判据</option><option value="s10">10　源码基线与相关设计</option></select></div><main><header class="hero"><div class="meta"><span class="kicker">vLLM-GR　/　2026.12.31</span><span class="draft">双后端 · 逐阶段共同验收</span></div><h1>分布式 KV Cache<br><span>设计与实施方案</span></h1><p><strong>Ascend NPU 和 NVIDIA GPU 共用一套分布式 KV Cache 方案。</strong> 两类实例通过 Mooncake 存取完整的提示词前缀，各自在本机恢复到自己的页表。先验证 950DT 和 H20 上的同类设备共享，默认隔离两种后端的缓存对象。</p><div class="ribbon"><span>Ascend 950DT · NVIDIA H20</span><span>vLLM 0.36.0</span><span>离线 Beam Search</span><b><a href="#requirements">需求对照 ↓</a></b><b><a href="#backends">双后端架构 ↓</a></b><b><a href="phase1/">950DT 实测 →</a></b><b><a href="#h20">H20 实测 ↓</a></b><b><a href="#delivery">实施路线 ↓</a></b><b><a href="#dependencies">合入依赖 ↓</a></b><b><a href="#sources">113 项索引 ↓</a></b><b><a href="https://github.com/vllm-project/vllm-gr/issues/1416">RFC #1416 ↗</a></b></div></header><article class="paper"><section id="s01"><h2><span class="no">01</span>决策与范围<a aria-label="链接至本节" class="anchor" href="#s01">#</a></h2>
+</style></head><body id="top"><div id="progress"></div><div class="frame"><aside><a class="brand" href="#top"><span aria-hidden="true" class="logo"><i></i><i></i><i></i></span>vLLM-GR</a><div class="kicker">DESIGN REVIEW　/　2026.12</div><nav aria-label="章节导航"><a href="#s01"><span>01</span>决策与范围</a><a href="#s02"><span>02</span>物理分层与放置</a><a href="#s03"><span>03</span>软件分工与接入点</a><a href="#s04"><span>04</span>查询、加载与写回</a><a href="#s05"><span>05</span>页数、容量与时延模型</a><a href="#s06"><span>06</span>用户历史与版本一致性</a><a href="#s07"><span>07</span>故障回退与资源保护</a><a href="#s08"><span>08</span>实施路线与交付物</a><a href="#s09"><span>09</span>验证矩阵与上线判据</a><a href="#s10"><span>10</span>源码基线与相关设计</a></nav><div class="sideActions"><button id="print">打印 / PDF</button><a href="#calc">传输估算</a></div></aside><div class="phone"><a class="brand" href="#top"><span aria-hidden="true" class="logo"><i></i><i></i><i></i></span>vLLM-GR</a><select id="sections" aria-label="跳转到章节"><option value="s01">01　决策与范围</option><option value="s02">02　物理分层与放置</option><option value="s03">03　软件分工与接入点</option><option value="s04">04　查询、加载与写回</option><option value="s05">05　页数、容量与时延模型</option><option value="s06">06　用户历史与版本一致性</option><option value="s07">07　故障回退与资源保护</option><option value="s08">08　实施路线与交付物</option><option value="s09">09　验证矩阵与上线判据</option><option value="s10">10　源码基线与相关设计</option></select></div><main><header class="hero"><div class="meta"><span class="kicker">vLLM-GR　/　2026.12.31</span><span class="draft">双后端 · 逐阶段共同验收</span></div><h1>分布式 KV Cache<br><span>设计与实施方案</span></h1><p><strong>Ascend NPU 和 NVIDIA GPU 共用一套分布式 KV Cache 方案。</strong> 两类实例通过 Mooncake 存取完整的提示词前缀，各自在本机恢复到自己的页表。先验证 950DT 和 H20 上的同类设备共享，默认隔离两种后端的缓存对象。</p><div class="ribbon"><span>Ascend 950DT · NVIDIA H20</span><span>vLLM 0.36.0</span><span>离线 Beam Search</span><b><a href="#requirements">需求对照 ↓</a></b><b><a href="#backends">双后端架构 ↓</a></b><b><a href="phase1/">950DT 实测 →</a></b><b><a href="#h20">H20 实测 ↓</a></b><b><a href="#delivery">实施路线 ↓</a></b><b><a href="#dependencies">合入依赖 ↓</a></b><b><a href="#sources">114 项索引 ↓</a></b><b><a href="https://github.com/vllm-project/vllm-gr/issues/1416">RFC #1416 ↗</a></b></div></header><article class="paper"><section id="s01"><h2><span class="no">01</span>决策与范围<a aria-label="链接至本节" class="anchor" href="#s01">#</a></h2>
 <p>推荐请求可以写成 <code>历史 + C1</code> 和 <code>历史 + C2</code>。两次请求共享一段历史，C 是变化的候选或上下文。只要历史位置的注意力不依赖后续候选，且模型、位置、掩码、输入表示和缓存布局兼容，就能复用这段历史的 KV。每次请求仍独立执行末尾 Prefill、首步选 Beam 和后续 Decode。</p>
 <div class="tw" tabindex="0"><table class="n3">
 <thead>
@@ -145,7 +145,7 @@
 </tbody>
 </table></div>
 <p><strong>验证进度</strong>　<a rel="noopener noreferrer" target="_blank" href="https://candanzg.github.io/notes/vllm-gr/distributed-kvc/phase1/">950DT</a> 完成 38 组单卡搬运测试、1,690 次往返。<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1421">H20</a> 完成 8 项设备测试、20 组搬运测试和 1,200 次计时。H20 还通过了 79 页真实 KV 的移序恢复和完整性检查。两端都已验证页搬运。950DT 的早期 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1425">#1425</a> 同机原型在写端退出后仍能恢复 10,112 个 token，计入写入成本后一次写入、一次读取仍无净收益。H20 双实例推理待验证。</p>
-<p><strong>如何推进</strong>　每一阶段都要在 Ascend NPU 和 NVIDIA GPU 上证明相同的业务能力，再进入下一阶段。沿用 vLLM 的页池、哈希、分配及连接器接口。GR 负责用户版本、Beam 整批准入和图执行限制。下述取舍是 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1416">总 RFC #1416</a> 的评审建议，开放中的 PR 仍待合入。</p>
+<p><strong>交付顺序</strong>　同机 HBM 与 DRAM 共享 → 本机 SSD 扩容 → 跨机 DRAM 共享。每一期在 Ascend NPU 和 NVIDIA GPU 上分别完成验收，再进入下一期。沿用 vLLM 的页池、哈希、分配及连接器接口。GR 负责用户版本、Beam 整批准入和图执行限制。下述取舍是 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1416">总 RFC #1416</a> 的评审建议，开放中的 PR 仍待合入。</p>
 <h3>1.1 三种需求对应三种机制</h3>
 <div class="tw" tabindex="0"><table class="n3">
 <thead>
@@ -257,7 +257,7 @@
 </table></div>
 </section><section id="s02"><h2><span class="no">02</span>物理分层与放置<a aria-label="链接至本节" class="anchor" href="#s02">#</a></h2>
 <p><strong>建议先做同机两级缓存，再接跨机内存，最后按需引入冷存储。</strong> 下表的 L1–L4 表示 GR 的数据放置和访问成本层次。L2、L3 是同一个 Mooncake 内存池中靠近或远离请求的副本，数据在 A 机是 L2，从 B 机访问就是 L3。该编号只用于本方案，与芯片硬件 Cache 名称无关。</p>
-<figure><figcaption>图 01　物理位置决定恢复路径<span>四级放置 · 一个共享池</span></figcaption><div class="draw"><svg viewBox="0 0 880 400" role="img" aria-label="同机与远端 DRAM 共享一个目录，各自可以将所缺的 KV 加载到本卡 HBM。磁盘预热和热副本复制在后台进行。" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arr1a" markerWidth="6" markerHeight="6" orient="auto" refX="5" refY="3"><path d="M0 0 L6 3 L0 6 Z" fill="#af7127"/></marker><marker id="arr1g" markerWidth="6" markerHeight="6" orient="auto" refX="5" refY="3"><path d="M0 0 L6 3 L0 6 Z" fill="#438075"/></marker></defs><path d="M224 55 H311" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M541 55 H621" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M367 89 V119 H118 V145" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M224 179 H311" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M118 227 V336 H311" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M541 179 H621" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M541 336 H584 V202 H621" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M748 141 V96" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M748 297 V255 H508 V226" fill="none" stroke="#af7127" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arr1a)"/><path d="M398 297 V226" fill="none" stroke="#af7127" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arr1a)"/><path d="M850 89 V114 H508 V133" fill="none" stroke="#af7127" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arr1a)"/><rect x="12" y="21" width="212" height="68" fill="#123549" stroke="#123549" stroke-width="1.5" rx="10"/><text x="118" y="51" fill="#ffffff" font-size="17" font-weight="700" text-anchor="middle">选择推理实例</text><text x="118" y="74" fill="#b4e6df" font-size="14" font-weight="500" text-anchor="middle">比较队列与数据距离</text><rect x="318" y="21" width="223" height="68" fill="#e1f2eb" stroke="#8ec4b1" stroke-width="1.5" rx="10"/><text x="429.5" y="51" fill="#075949" font-size="17" font-weight="700" text-anchor="middle">L1 · 本卡 HBM</text><text x="429.5" y="74" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">锁定可用的本地前缀</text><rect x="628" y="21" width="240" height="68" fill="#123549" stroke="#123549" stroke-width="1.5" rx="10"/><text x="748" y="51" fill="#ffffff" font-size="17" font-weight="700" text-anchor="middle">本卡 Prefill 与 Decode</text><text x="748" y="74" fill="#b4e6df" font-size="14" font-weight="500" text-anchor="middle">只计算未覆盖的输入</text><text x="582" y="43" fill="#307466" font-size="13" font-weight="600" text-anchor="middle">已足够</text><rect x="12" y="152" width="212" height="75" fill="#ffffff" stroke="#bbcdd1" stroke-width="1.5" rx="10"/><text x="118" y="185.5" fill="#233f50" font-size="17" font-weight="700" text-anchor="middle">共享池目录</text><text x="118" y="208.5" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">批量查询副本与代价</text><text x="241" y="111" fill="#307466" font-size="13" font-weight="600" text-anchor="middle">需要更多前缀</text><rect x="318" y="140" width="223" height="78" fill="#e6f0f8" stroke="#98b9ce" stroke-width="1.5" rx="10"/><text x="429.5" y="175" fill="#1a5072" font-size="17" font-weight="700" text-anchor="middle">L2 · 同机 DRAM</text><text x="429.5" y="198" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">同机独立 Store 持有</text><rect x="318" y="297" width="223" height="78" fill="#e6f0f8" stroke="#98b9ce" stroke-width="1.5" rx="10"/><text x="429.5" y="332" fill="#1a5072" font-size="17" font-weight="700" text-anchor="middle">L3 · 远端 DRAM</text><text x="429.5" y="355" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">另一台主机持有</text><text x="213" y="325" fill="#376582" font-size="14" font-weight="500" text-anchor="middle">可从远端直接补页</text><rect x="628" y="141" width="240" height="77" fill="#e1f2eb" stroke="#8ec4b1" stroke-width="1.5" rx="10"/><text x="748" y="175.5" fill="#075949" font-size="17" font-weight="700" text-anchor="middle">校验目标页与回执</text><text x="748" y="198.5" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">等待全部目标页可读</text><rect x="628" y="297" width="240" height="78" fill="#fcf1dc" stroke="#e3bd7b" stroke-width="1.5" rx="10"/><text x="748" y="332" fill="#845119" font-size="17" font-weight="700" text-anchor="middle">L4 · NVMe SSD</text><text x="748" y="355" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">可选冷层，后台恢复</text><text x="661" y="246" fill="#89581e" font-size="14" font-weight="600" text-anchor="middle">预测后预热</text><text x="387" y="259" fill="#89581e" font-size="14" font-weight="600" text-anchor="end">热点复制</text><text x="634" y="108" fill="#89581e" font-size="13" font-weight="600" text-anchor="middle">异步写回</text></svg></div></figure>
+<figure><figcaption>图 01　物理位置决定恢复路径<span>四级放置 · 一个共享池</span></figcaption><div class="draw"><svg viewBox="0 0 880 400" role="img" aria-label="同机与远端 DRAM 共享一个目录，各自可以将所缺的 KV 加载到本卡 HBM。磁盘预热和热副本复制在后台进行。" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arr1a" markerWidth="6" markerHeight="6" orient="auto" refX="5" refY="3"><path d="M0 0 L6 3 L0 6 Z" fill="#af7127"/></marker><marker id="arr1g" markerWidth="6" markerHeight="6" orient="auto" refX="5" refY="3"><path d="M0 0 L6 3 L0 6 Z" fill="#438075"/></marker></defs><path d="M224 55 H311" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M541 55 H621" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M367 89 V119 H118 V145" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M224 179 H311" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M118 227 V336 H311" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M541 179 H621" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M541 336 H584 V202 H621" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M748 141 V96" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M748 297 V255 H508 V226" fill="none" stroke="#af7127" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arr1a)"/><path d="M398 297 V226" fill="none" stroke="#af7127" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arr1a)"/><path d="M850 89 V114 H508 V133" fill="none" stroke="#af7127" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arr1a)"/><rect x="12" y="21" width="212" height="68" fill="#123549" stroke="#123549" stroke-width="1.5" rx="10"/><text x="118" y="51" fill="#ffffff" font-size="17" font-weight="700" text-anchor="middle">选择推理实例</text><text x="118" y="74" fill="#b4e6df" font-size="14" font-weight="500" text-anchor="middle">比较队列与数据距离</text><rect x="318" y="21" width="223" height="68" fill="#e1f2eb" stroke="#8ec4b1" stroke-width="1.5" rx="10"/><text x="429.5" y="51" fill="#075949" font-size="17" font-weight="700" text-anchor="middle">L1 · 本卡 HBM</text><text x="429.5" y="74" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">锁定可用的本地前缀</text><rect x="628" y="21" width="240" height="68" fill="#123549" stroke="#123549" stroke-width="1.5" rx="10"/><text x="748" y="51" fill="#ffffff" font-size="17" font-weight="700" text-anchor="middle">本卡 Prefill 与 Decode</text><text x="748" y="74" fill="#b4e6df" font-size="14" font-weight="500" text-anchor="middle">只计算未覆盖的输入</text><text x="582" y="43" fill="#307466" font-size="13" font-weight="600" text-anchor="middle">已足够</text><rect x="12" y="152" width="212" height="75" fill="#ffffff" stroke="#bbcdd1" stroke-width="1.5" rx="10"/><text x="118" y="185.5" fill="#233f50" font-size="17" font-weight="700" text-anchor="middle">共享池目录</text><text x="118" y="208.5" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">批量查询副本与代价</text><text x="241" y="111" fill="#307466" font-size="13" font-weight="600" text-anchor="middle">需要更多前缀</text><rect x="318" y="140" width="223" height="78" fill="#e6f0f8" stroke="#98b9ce" stroke-width="1.5" rx="10"/><text x="429.5" y="175" fill="#1a5072" font-size="17" font-weight="700" text-anchor="middle">L2 · 同机 DRAM</text><text x="429.5" y="198" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">同机独立 Store 持有</text><rect x="318" y="297" width="223" height="78" fill="#e6f0f8" stroke="#98b9ce" stroke-width="1.5" rx="10"/><text x="429.5" y="332" fill="#1a5072" font-size="17" font-weight="700" text-anchor="middle">L3 · 远端 DRAM</text><text x="429.5" y="355" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">另一台主机持有</text><text x="213" y="325" fill="#376582" font-size="14" font-weight="500" text-anchor="middle">可从远端直接补页</text><rect x="628" y="141" width="240" height="77" fill="#e1f2eb" stroke="#8ec4b1" stroke-width="1.5" rx="10"/><text x="748" y="175.5" fill="#075949" font-size="17" font-weight="700" text-anchor="middle">校验目标页与回执</text><text x="748" y="198.5" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">等待全部目标页可读</text><rect x="628" y="297" width="240" height="78" fill="#fcf1dc" stroke="#e3bd7b" stroke-width="1.5" rx="10"/><text x="748" y="332" fill="#845119" font-size="17" font-weight="700" text-anchor="middle">L4 · 本机 SSD</text><text x="748" y="355" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">可选冷层，后台恢复</text><text x="661" y="246" fill="#89581e" font-size="14" font-weight="600" text-anchor="middle">预测后预热</text><text x="387" y="259" fill="#89581e" font-size="14" font-weight="600" text-anchor="end">热点复制</text><text x="634" y="108" fill="#89581e" font-size="13" font-weight="600" text-anchor="middle">异步写回</text></svg></div></figure>
 <p>图中实线表示在线请求依赖，虚线表示可选后台工作。跨机直达目标页的能力需要单独验证。中转缓冲在传输结束后即可复用，只有被目录登记、能供后续请求读取的数据才计作 L2 缓存。</p>
 <div class="tw" tabindex="0"><table class="n4">
 <thead>
@@ -289,15 +289,15 @@
 </tr>
 <tr>
 <td>L4 冷，可选</td>
-<td>Store 节点的 NVMe SSD</td>
+<td>读端同一物理主机的 NVMe SSD</td>
 <td>复用间隔长、值得保留且可提前预测访问的历史</td>
-<td>优先通过后台预热恢复到 DRAM。在线只剩磁盘副本且预计超预算时，保留已就绪前缀并重算剩余输入</td>
+<td>只在后台预热到 DRAM。请求到达时若只剩磁盘副本，使用已就绪且有权使用的前缀，按需重算其余输入</td>
 </tr>
 </tbody>
 </table></div>
 <p><strong>另一张卡上的 HBM</strong> 是另一个实例的 L1。若请求还没有绑定实例，优先考虑把请求交给持有该前缀且队列较短的实例。跨卡直拷作为后续可选路径，需单独验证互连、访问权限、源页锁定和传输代价。首版无需在其他卡上额外常驻一份 KV，也不跨进程借用页号。片上临时工作区不承担跨请求持久缓存。</p>
 <h3>2.1 一段历史的生命周期</h3>
-<p>以用户先后请求 <code>历史 + C1</code>、<code>历史 + C2</code> 为例。假设历史 正好覆盖 79 个完整页，两个候选段各有 128 个 token，首轮关闭磁盘卸载。</p>
+<p>以用户先后请求 <code>历史 + C1</code>、<code>历史 + C2</code> 为例。假设历史正好覆盖 79 个完整页，两个候选段各有 128 个 token，首轮关闭磁盘卸载。</p>
 <div class="tw" tabindex="0"><table class="n3">
 <thead>
 <tr>
@@ -345,14 +345,15 @@
 <li><a rel="noopener noreferrer" target="_blank" href="https://docs.vllm.ai/en/v0.36.0/features/mooncake_store_connector_usage/">vLLM 0.36 的 Store 配置</a> 支持独立 Store 进程持有内存。请求方的 <code>local_buffer_size</code> 是私有工作缓冲。社区 <a rel="noopener noreferrer" target="_blank" href="https://github.com/zhiweiyi11/vllm-gr/blob/f81fed8e98278a394ccc12c485d8fa59bc00bd4d/vllm_gr/v1/distributed/kv_transfer/user_store/backends/local_host.py#L14-L36">#1084 的 local_host 后端</a> 把数据放在进程内字典里。二者都不能直接证明同机多实例共享成立。</li>
 <li>Mooncake 的<a rel="noopener noreferrer" target="_blank" href="https://github.com/kvcache-ai/Mooncake/blob/05c1af6cc055b6b54f4eb50c59ccd9caa0703bfe/mooncake-store/include/replica_selection.h#L126-L190">副本选择</a>使用<a rel="noopener noreferrer" target="_blank" href="https://github.com/kvcache-ai/Mooncake/blob/05c1af6cc055b6b54f4eb50c59ccd9caa0703bfe/mooncake-store/include/client_service.h#L995-L1002">客户端本地端点集合</a>。同一服务器上的独立进程需要核实实际端点和放置。默认选择器还区分 NOF、普通本地盘等介质，L1–L4 是这里建议的业务策略。首版使用只含内存的共享池。</li>
 <li><a rel="noopener noreferrer" target="_blank" href="https://github.com/kvcache-ai/Mooncake/blob/05c1af6cc055b6b54f4eb50c59ccd9caa0703bfe/mooncake-store/src/client_service.cpp#L7054-L7092">设备目标缓冲会绕过主机热缓存的部分逻辑</a>。需要本机 DRAM 副本时显式提交<a rel="noopener noreferrer" target="_blank" href="https://github.com/kvcache-ai/Mooncake/blob/05c1af6cc055b6b54f4eb50c59ccd9caa0703bfe/mooncake-integration/store/store_py.cpp#L4742-L4775">复制任务</a>，核对任务完成和实际位置后才计为晋升。</li>
-<li><a rel="noopener noreferrer" target="_blank" href="https://kvcache-ai.github.io/Mooncake/design/store/ssd-offload.html">Mooncake SSD 卸载</a> 开启后，内存副本缺失可能触发同步读盘。<a rel="noopener noreferrer" target="_blank" href="https://github.com/kvcache-ai/Mooncake/blob/05c1af6cc055b6b54f4eb50c59ccd9caa0703bfe/mooncake-integration/store/store_py.cpp#L3908-L3921">存在性查询</a> 只说明对象存在。<a rel="noopener noreferrer" target="_blank" href="https://github.com/kvcache-ai/Mooncake/blob/05c1af6cc055b6b54f4eb50c59ccd9caa0703bfe/mooncake-integration/store/store_py.cpp#L4701-L4725">副本描述</a> 能区分介质，但查询后副本可能变化。需要严格控制尾延迟时，首版应将热池和冷存储隔离。</li>
+<li><a rel="noopener noreferrer" target="_blank" href="https://kvcache-ai.github.io/Mooncake/design/store/ssd-offload.html">Mooncake SSD 卸载</a> 开启后，内存副本缺失可能触发同步读盘。<a rel="noopener noreferrer" target="_blank" href="https://github.com/kvcache-ai/Mooncake/blob/05c1af6cc055b6b54f4eb50c59ccd9caa0703bfe/mooncake-integration/store/store_py.cpp#L3908-L3921">存在性查询</a> 只说明对象存在。<a rel="noopener noreferrer" target="_blank" href="https://github.com/kvcache-ai/Mooncake/blob/05c1af6cc055b6b54f4eb50c59ccd9caa0703bfe/mooncake-integration/store/store_py.cpp#L4701-L4725">副本描述</a> 能区分介质，但查询后副本可能变化。第二期将热池与冷存储隔离，避免请求意外等待磁盘。</li>
 <li>950DT 与 H20 各自是否具备相应设备直搬、跨卡访问和跨机互连条件，需现场验证。若系统启用了远端内存映射，还要核对内存真实归属，不能仅凭本机可见的 NUMA 编号推断物理距离。</li>
 </ul>
-<h3 id="locality">2.3 在同一台机器上怎样选择副本<a aria-label="链接至本节" class="anchor" href="#locality">#</a></h3>
+<h3 id="locality">2.3 从读端出发选择副本<a aria-label="链接至本节" class="anchor" href="#locality">#</a></h3>
 <p>以两个独立进程起步，逐步扩展到同机八个独立实例。批处理器以截止时间和批形状为约束，比较各路径的排队时间与剩余执行成本。路由提示可以过时，最终决定由目标实例重新核对租约、容量和可执行图后作出。</p>
 <ul>
 <li><strong>本卡或同机其他卡。</strong> 本地页可直接引用。若另一张卡已经命中，比较把请求路由过去和通过已验证的 NVLink 等链路取回数据。跨卡取回期间保持源端租约，读端持有自己的目的页。</li>
 <li><strong>同机主存。</strong> 分别测量同一进程的 <code>local_host</code>、独立 Mooncake 内存提供方，以及 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/755">#755</a> 评论提出的 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/755#issuecomment-7724574096">Linux POSIX 共享内存后端</a>。第三种方案可复用 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1128">#1128</a> 的 <code>SnapshotStore</code> 接口，由受信任的监管进程持有有界共享段。原提案提到的内部 RAM 实现仅在可获得时对照。</li>
+<li><strong>本机 SSD。</strong> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1438">#1438</a> 只把读端所在物理主机的 NVMe 计入本机冷层。后台先核对主机、代次、授权与完整性，再发布可复用的 L2 副本。前台只使用已经就绪的内存，禁止将共享文件系统或远端磁盘记作本机命中。</li>
 <li><strong>跨机与专用互连。</strong> 记录真实端点、实际介质、传输字节和目标 NUMA 位置。<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/774">#774</a> 的 UB 路径需先确认设备与链路能力，分别测试主机中转、设备直达远端主存和点对点传输。P/D 分离需要独立的请求交接协议。</li>
 </ul>
 </section><section id="s03"><h2><span class="no">03</span>软件分工与接入点<a aria-label="链接至本节" class="anchor" href="#s03">#</a></h2>
@@ -567,7 +568,7 @@
 </code></pre>
 <ul>
 <li><strong>路由前</strong>比较实例排队和数据距离。持有本地 KV 的实例若要多排队 50 ms，换一台只多花 25 ms 加载，其他条件相同就选后者。位置提示需要在执行前再核实。</li>
-<li><strong>路由后</strong>选净收益最大的合法边界。假设本卡 32 页、同机再补 24 页、跨机再补 23 页。若复用 56 页可节省 40 ms，而复用 79 页只节省 15 ms，应选 56 页并重算 3,072 个 token。此例仅说明策略，混合来源需在并发阶段验证。</li>
+<li><strong>路由后</strong>选净收益最大的合法边界。假设本卡 32 页、同机再补 24 页、跨机再补 23 页。若复用 56 页可节省 40 ms，而复用 79 页只节省 15 ms，应选 56 页并重算 3,072 个 token。此例仅说明策略，混合来源在第三期的跨机并发测试中验证。</li>
 <li><strong>写回与复制</strong>在预期重复访问可节省的时间覆盖复制成本时启动。计入额外驻留对其他请求的影响、后台 PUT 对带宽的争用。异步重叠的时间只按关键路径计算一次。</li>
 </ul>
 <h3>5.3 Qwen3-30B-A3B 演算</h3><div class="calc" id="calc" aria-label="共享 KV 传输估算"><div class="calcTop"><b>共享 KV 传输估算</b><button type="button" id="reset">恢复示例</button></div>
@@ -717,7 +718,7 @@
 </table></div>
 <p>948 MiB 乱序页的恢复有效带宽为 49.08 GB/s。FP16 和 BF16 合计 20 组，1,200 次正式往返。合成页验证了数据、未使用空间和保护页，耗时不含模型、Mooncake 通信和目录查找，不能据此推算推理加速比。</p>
 <h3 id="h20-native">5.5 H20 本卡命中与真实 KV 验证<a aria-label="链接至 H20 本卡命中" class="anchor" href="#h20-native">#</a></h3>
-<p><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1421#h20-3e-native-baseline-and-live-page-check">第一阶段实测记录</a>基于 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1433">#1433</a> 的 <code>e681b0d1</code>。Qwen3-30B-A3B BF16，输入 10,240，批次 1，Beam 128，生成 3 个 token。两种模式各用一台机器上的一张 H20-3e，有约束使用 256 × 8 × 8 合成表。每组先发新提示词，再重复相同输入。预热 5 对，正式测 20 对。同步等待生成结束，启动编译、自动调优和额外搬运检查不计时。</p>
+<p><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1421#h20-3e-native-baseline-and-live-page-check">第一期 1a 页搬运实测记录</a>基于 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1433">#1433</a> 的 <code>e681b0d1</code>。Qwen3-30B-A3B BF16，输入 10,240，批次 1，Beam 128，生成 3 个 token。两种模式各用一台机器上的一张 H20-3e，有约束使用 256 × 8 × 8 合成表。每组先发新提示词，再重复相同输入。预热 5 对，正式测 20 对。同步等待生成结束，启动编译、自动调优和额外搬运检查不计时。</p>
 <div class="tw req-table" tabindex="0" role="region" aria-label="可横向浏览的对照表"><table class="n5">
 <thead>
 <tr>
@@ -866,94 +867,55 @@
 <p><strong>流量保护</strong>　限制每实例在途 GET 字节数、PUT 持页数和后台预热并发。内存或带宽紧张时依次暂停预热与复制、跳过新写回、缩短查询等待，最后旁路共享池。记录原因并保留本地推理。权限或版本冲突、无法确认 DMA 安全等情况按上表单独处理。</p>
 <p><strong>回滚步骤</strong>　停止生成新计划，排空或隔离旧读写，核对引用计数及遗留页，再停用连接器并解除内存注册。恢复原有本地配置，复测冷算和本卡命中。不得为回滚一个实例而重置全局共享池。</p>
 </section><section id="s08"><h2><span class="no">08</span>实施路线与交付物<a aria-label="链接至本节" class="anchor" href="#s08">#</a></h2>
-<p><strong>每阶段均由 950DT 与 H20 共同验收。</strong> 先核对两种后端业务语义、结果及故障处理，再分别评估时延与资源开销。单端原型用于验证可行性。两端通过本阶段验收后，再开展下一阶段的集成。两种后端可独立灰度和回退。</p><div class="road"><div><span>01 · 首轮</span>单卡往返</div><div><span>02 · 首轮</span>同机共享</div><div><span>03</span>跨机访问</div><div><span>04</span>并发与放置</div><div><span>05</span>可选冷层</div></div>
-<div class="tw" tabindex="0"><table class="n3">
-<thead>
-<tr>
-<th>阶段</th>
-<th>交付物</th>
-<th>通过条件</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>1　单卡往返<br><a href="phase1/">验证报告与数据</a></td>
-<td>建立 L1 冷热基线。用真实设备和同机 DRAM 完成逐层 K/V 页写入与读回。并行开发调度假后端和故障用例</td>
-<td>连续、乱序、非连续页逐字节一致，保护页不变。给出不同载荷和 NUMA 位置的读写时间。假后端只验状态机</td>
-</tr>
-<tr>
-<td>2　同机双实例</td>
-<td>接入独立 Store 和真实 V1 适配，补齐整批预留、纯传输调度、图外同步、完成回执与回收</td>
-<td>甲写、乙冷读、乙二次本卡命中。甲退出后，新的空缓存实例仍可读。断开共享池可安全重算</td>
-</tr>
-<tr>
-<td>3　跨机内存</td>
-<td>双主机部署，分别强制本地空缓存和远端唯一副本，核对真实主机、端点、字节数及链路</td>
-<td>比较跨机 GET、路由到热实例和重算。不能以同机双卡结果替代。验证故障超时与跨机隔离</td>
-</tr>
-<tr>
-<td>4　并发与放置</td>
-<td>批次 1 扩至 4，支持混合命中、请求亲和、跨来源补页、限流及热点复制</td>
-<td>不拆批、不泄漏，复制后能证明访问从跨机转为同机。对照吞吐、p99、回退率和占页峰值</td>
-</tr>
-<tr>
-<td>5　可选冷层</td>
-<td>在热点路径已稳定且容量受限时，再接入 SSD、后台预取和淘汰</td>
-<td>只留磁盘副本时，验证预热、前台旁路和受限等待。没有净收益则保持关闭</td>
-</tr>
-</tbody>
-</table></div>
+<p><strong>每期均由 950DT 与 H20 共同验收。</strong> 两种后端分别核对业务语义、结果与故障处理，再评估时延和资源开销。两端都完成验收后，再进入下一期。两种后端可独立灰度和回退。</p>
 <p><strong>用户历史与普通前缀分别验收。</strong> 目录与版本协议可以先行设计。接入显式用户历史前须通过第 6 节的跨实例失效测试。普通前缀不依赖用户目录或 SSD。</p>
-<h3 id="delivery">8.1 双后端实现顺序<a aria-label="链接至本节" class="anchor" href="#delivery">#</a></h3><figure class="tier-plan" aria-label="分布式 KV Cache 的三个物理阶段">
+<h3 id="delivery">8.1 先本机，后跨机<a aria-label="链接至本节" class="anchor" href="#delivery">#</a></h3><figure class="tier-plan" aria-label="三期交付顺序，先本机，后跨机">
 <ol>
- <li><small>第一期 · L1 与 L2</small><strong>同一台主机</strong><span>HBM ↔ 本机 DRAM</span><span>A 退出，B 仍可恢复。再次请求优先用 B 的本卡缓存。</span><a href="#dependencies">查看双端依赖 ↓</a></li>
- <li><small>第二期 · L3</small><strong>不同主机</strong><span>跨机读取 DRAM</span><span>证明实际从远端恢复，并比较取回、路由和重算的成本。</span><a href="https://github.com/vllm-project/vllm-gr/issues/1435" target="_blank" rel="noopener noreferrer">跨机验证 #1435 ↗</a></li>
- <li><small>第三期 · L4</small><strong>按需扩容</strong><span>SSD → DRAM → HBM</span><span>用逐出数据判断是否值得保留冷副本，优先后台预热。</span><a href="#locality">查看副本选择 ↑</a></li>
+ <li><small>第一期 · L1 + L2</small><strong>同机内存共享</strong><span>本卡 HBM ↔ 本机 DRAM</span><span>A 发布后退出，B 仍可恢复前缀。再次请求优先命中 B 的本卡缓存。</span><a href="#dependencies">查看双端依赖 ↓</a></li>
+ <li><small>第二期 · L4</small><strong>本机 SSD 扩容</strong><span>本机 NVMe SSD → DRAM → HBM</span><span>后台预热逐出的前缀。预热未完成时，请求继续使用可用的内存或重算。</span><a href="https://github.com/vllm-project/vllm-gr/issues/1438" target="_blank" rel="noopener noreferrer">本机 SSD 验证 #1438 ↗</a></li>
+ <li><small>第三期 · L3</small><strong>跨机内存共享</strong><span>远端 DRAM → 读端 HBM</span><span>关闭 SSD，确认数据来自另一台主机。比较跨机读取、路由到热实例和重算。</span><a href="https://github.com/vllm-project/vllm-gr/issues/1435" target="_blank" rel="noopener noreferrer">跨机验证 #1435 ↗</a></li>
 </ol>
-<figcaption>950DT 与 H20 逐期独立实测，两端都满足同一能力要求后再进入下一期。默认隔离不同后端的对象。</figcaption></figure>
+<figcaption>950DT 和 H20 分别验收，两端都满足本期要求后再进入下一期。L1 至 L4 标识物理位置，线上请求按预计完成时间选择可用路径。</figcaption></figure>
 
-<p><strong>按数据所在位置规划三期。</strong> 第一期验证本卡 HBM 和本机 DRAM，覆盖下表 1、2a、2b。第二期验证跨机 DRAM，对应 3。第三期按容量需求引入 SSD，对应 5。每期都要做并发、失效、取消和监控检查，表中 4 集中验证规模化压力。L2 与 L3 按读端所在位置区分，同一份 DRAM 副本可能对本机是 L2，对另一台机器是 L3。</p>
+<p><strong>第一期做同机共享，第二期用本机 SSD 扩容，第三期再跨机共享。</strong> 前两期在单台主机上把缓存的写入、逐出、恢复和失效验证清楚。第三期再引入网络和远程副本，便于区分问题来自本地页管理、存储还是网络传输。</p>
+<p><strong>运行时如何选择</strong>　L2 和 L3 以读端为准。同一份 DRAM 副本在本机是 L2，对另一台机器是 L3。SSD 只负责后台预热。请求到达时可直接选择合适的内存副本、路由到已有缓存的实例或重算，无需先查询或等待读盘。</p>
 <div class="tw req-table" tabindex="0" role="region" aria-label="可横向浏览的对照表"><table class="n3">
 <thead>
 <tr>
 <th>交付阶段</th>
 <th>合作边界与依赖</th>
-<th>进入下一步的条件</th>
+<th>通过条件</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>1 · 本机搬运</td>
-<td><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1421">#1421</a> 统一两种后端的验收条件。昇腾 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1422">#1422</a> 与 CUDA <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1433">#1433</a> 各自实现页搬运，可独立合入。</td>
-<td>H20 已记录冷算、本卡命中和实际图回放。两端需对齐提交版本，补齐过期回执、异常转移和失败后回收测试。</td>
+<td>1a · 单卡页搬运</td>
+<td><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1421">#1421</a> 统一两种后端的验收条件。昇腾 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1422">#1422</a> 和 CUDA <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1433">#1433</a> 可独立合入。先记录冷算、本卡命中和实际图回放。</td>
+<td>非连续页、乱序页逐字节一致，保护页不变。对齐版本后，补齐过期回执、超时、设备写入失败和安全回收测试。</td>
 </tr>
 <tr>
-<td>2a · 同一引擎</td>
-<td>依次核对 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1128">#1128</a> → <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1129">#1129</a> → <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1084">#1084</a>。CUDA 叠加 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1061">#1061</a> 与 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1130">#1130</a>，先测本地对照，再测纯内存池。</td>
-<td>清除本地驻留后从外部恢复。验证无模型前向的纯传输步骤，并记录真实查询长度。</td>
+<td>1b · 同一引擎恢复</td>
+<td><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1423">#1423</a> 提供独立的本机 DRAM 服务。显式历史依次核对 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1128">#1128</a> → <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1129">#1129</a> → <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1084">#1084</a>。CUDA 叠加 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1061">#1061</a> 与 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1130">#1130</a>。</td>
+<td>关闭 SSD，逐出本卡副本后从 L2 恢复。验证无需模型前向的纯传输步骤，记录实际查询长度。</td>
 </tr>
 <tr>
-<td>2b · 独立引擎</td>
-<td>普通前缀由 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1423">#1423</a> 提供数据服务，<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1425">#1425</a> 接入两端的 Worker。显式历史另需 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1434">#1434</a> 核准版本。</td>
-<td>写端退出后新实例恢复，复用一次本卡缓存，再交换角色。两端都通过失效、断连、混合机群隔离、顺序及分数验证，才能做跨机。</td>
+<td>1c · 同机双实例</td>
+<td><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1425">#1425</a> 在两端接入普通前缀恢复。显式历史另由 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1434">#1434</a> 核准版本。复用 vLLM 原生页池与连接器，保留 Beam 整批准入与回收检查。</td>
+<td>A 发布并退出，独立服务持有数据。空缓存的 B 首次命中 L2、再次命中 L1。交换角色，核对有序结果、分数、图回放、授权与隔离。</td>
 </tr>
 <tr>
-<td>3 · 跨机</td>
-<td><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1435">#1435</a> 要求每种后端各用两台物理主机，强制唯一副本位于远端。</td>
-<td>核对远端来源、字节数、设备完成信号和实际少算的 token。超时、断连和坏数据都要验证回退或安全终止。</td>
+<td>2 · 本机 SSD</td>
+<td><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1438">#1438</a> 将冷存储和纯内存池隔离。对高复用价值的前缀限量卸载，按需在后台预热。</td>
+<td>证明读端本机只剩磁盘副本，再验证 L4 → L2 → L1。磁盘满、超时、损坏、授权撤销均能安全处理。两端都通过安全检查后评估收益，无净收益时保持关闭。</td>
 </tr>
 <tr>
-<td>4 · 并发与放置</td>
-<td>先对齐 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1194">#1194</a> 的本地混合命中，再加外部混合命中。批次从 1 到 2、4，单机队列独立扩展到八实例。</td>
-<td>逐项评估整图重叠、异步写入、热点复制与迁移。不能拆批或遗留未释放引用。</td>
-</tr>
-<tr>
-<td>5 · 可选冷层</td>
-<td>只有容量压力可量化时才引入磁盘。</td>
-<td>两端都能验证磁盘不可用时的旁路，在目标流量下有稳定净收益。</td>
+<td>3 · 跨机 DRAM</td>
+<td><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1435">#1435</a> 要求每种后端各用两台物理主机。关闭 SSD，清空读端本地副本，确保唯一可用副本在远端。</td>
+<td>实测远端来源、有效字节、设备完成信号和实际少算的 token。比较读取、路由与重算。验证断网、迟到回执和旧版本不会导致错误复用。</td>
 </tr>
 </tbody>
 </table></div>
+<p><strong>每期都要做的检查</strong>　用 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1194">#1194</a> 的本卡混合命中作对照，再加入外部命中、未命中和失败回退。批次从 1 扩到 2、4，单机队列可独立扩到八实例。每期都验证并发、取消、失效、监控和回滚。设备写入状态未确认时，隔离目标页，等待设备访问结束后再回收。按阶段分别测量异步写入、热点复制与迁移对吞吐、p99、回退率和占页峰值的影响。</p>
 <h3 id="dependencies">8.2 哪些 PR 必须先合入<a aria-label="链接至合入依赖" class="anchor" href="#dependencies">#</a></h3>
 <div class="tw req-table" tabindex="0" role="region" aria-label="可横向浏览的对照表"><table class="n3">
 <thead>
@@ -985,9 +947,19 @@
 <td>驻留管理与版本链汇合。<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1130">#1130</a> 对应显式用户历史，普通前缀不依赖它。</td>
 </tr>
 <tr>
-<td>跨引擎授权与跨机验证</td>
-<td><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1434">#1434</a> 补齐显式历史授权，<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1435">#1435</a> 在两端同机验收后启动</td>
-<td>两条实现链可独立合入，面向用户开放前必须联合验证。</td>
+<td>跨引擎授权</td>
+<td><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1434">#1434</a> 沿用显式历史的版本、授权和撤销规则</td>
+<td>普通前缀与显式历史可分别合入，面向用户开放前联合验证。</td>
+</tr>
+<tr>
+<td>本机 SSD</td>
+<td><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1438">#1438</a> 复用第一期的校验、发布和回收协议</td>
+<td>后台预热使用独立的冷存储，保持 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1128">#1128</a> 的纯内存验证范围。</td>
+</tr>
+<tr>
+<td>跨机 DRAM</td>
+<td><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1435">#1435</a> 在两端完成 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1438">#1438</a> 的安全验收和收益评估后启动</td>
+<td>跨机实现独立于 SSD。即使 SSD 因收益不足保持关闭，也可继续验证跨机恢复。</td>
 </tr>
 </tbody>
 </table></div>
@@ -1060,6 +1032,8 @@
 <li><strong>OneRec。</strong> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1074#issuecomment-8137687588">#1074 的实测评论</a> 在一张 910B4 上报告四组长输入的复验收益为 45.34%–63.74%，单页恢复却慢 2.89%。这是 OneRec 1.7B 的同引擎逐出恢复数据。重测其 13 组 B=1、单页与 B=4 独立矩阵，记录关闭、启用后未命中、本卡命中、逐出后恢复四种情况。按 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1384">#1384</a> 对齐数据集。</li>
 <li><strong>冷算基线。</strong> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1431">#1431</a> 组合了 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1407">#1407</a> 和 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1411">#1411</a> 的工作。不要重复应用这些补丁。先固定冷算实现和输入，再只改变共享开关。不能把不同版本的 Prefill 加速算作 L2 命中收益。</li>
 <li><strong>Qwen3-30B-A3B。</strong> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1360">#1360</a> 的长历史输入按第 5 节固定。先只改后缀，再改共享段的一个 token。普通前缀与用户版本分组，约束搜索开关分开。记录真实查询量和整图回放次数。</li>
+<li><strong>本机 SSD。</strong> 在相同 DRAM 容量和到达序列下，对照纯内存、仅有磁盘副本但预热未完成、预热完成三种情况。分别记录读盘字节、成功回到 DRAM 的对象、实际缩短查询的请求、无效预热、写放大和 p99。只读回数据但未减少计算时，不计作有效命中。</li>
+<li><strong>跨机 DRAM。</strong> 验证取回时让写端退出，另做一组保留热实例的路由对照。两组分开统计，防止把路由到热实例算成跨机传输成功。</li>
 <li><strong>固定批次。</strong> B=4 同时构造本卡命中、外部命中、普通未命中和读取失败。若回退改变了预算，整批重新准入。取消一个等待对象后，其他对象的引用和结果不能被污染。</li>
 <li><strong>历史回归。</strong> 从 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/390">#390</a> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/400">#400</a> 提取命中时延的分解口径，已关闭未合入的 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/681">#681</a> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1016">#1016</a> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1070">#1070</a> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1090">#1090</a> 只作为共享前缀、主机校验、页表布局和回退测试的线索。</li>
 <li><strong>在线流量。</strong> 使用固定到达时间、不同热点倾斜和突发流量。按实际成功复用次数分摊写入成本，报告查询、等待、读取、回放、输出和失败请求。分别统计路由到热实例、主动取回与冷算。</li>
@@ -1073,15 +1047,15 @@
 <li><p><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/tree/1be9820b8badae495d3e70fe024c9cf04d24625c">本轮评审基线 1be9820b</a> 与 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1416">总 RFC #1416</a>。上面的固定快照保留用于追溯早期实现。</p></li>
 </ul>
 <h3 id="sources">10.1 需求与实现索引<a aria-label="链接至索引" class="anchor" href="#sources">#</a></h3>
-<p>2026-12-31 快照涵盖 45 份相关 RFC、52 个开放 PR（含 9 个草稿）、7 个已合入 PR、6 个关闭未合入 PR 和 3 个相关议题。编号链接到原文，状态以采集时为准。相关提案用于澄清需求和试验边界，实际交付以主干代码及双端验证结果为准。</p>
+<p>2026-12-31 快照涵盖 46 份相关 RFC、52 个开放 PR（含 9 个草稿）、7 个已合入 PR、6 个关闭未合入 PR 和 3 个相关议题。编号链接到原文，状态以采集时为准。相关提案用于澄清需求和试验边界，实际交付以主干代码及双端验证结果为准。</p>
 <div id="source-panel">
  <div class="ref-controls" hidden>
    <label>关键词<input id="ref-query" type="search" placeholder="编号、标题或作者" autocomplete="off"></label>
-   <label>需求主题<select id="ref-topic"><option value="">全部主题</option><option value="用户历史与快照">用户历史与快照（21）</option><option value="实例共享与设备传输">实例共享与设备传输（16）</option><option value="调度、图执行与迁移">调度、图执行与迁移（24）</option><option value="模型与复用边界">模型与复用边界（31）</option><option value="性能、精度与回归">性能、精度与回归（21）</option></select></label>
-   <label>类型与状态<select id="ref-type"><option value="">全部状态</option><option value="openPR">开放 PR（含 9 个草稿，共 52 个）</option><option value="RFC">全部 RFC（45）</option><option value="RFC · 讨论中">RFC · 讨论中（39）</option><option value="RFC · 已关闭">RFC · 已关闭（6）</option><option value="PR · 已合入">PR · 已合入（7）</option><option value="PR · 开放">PR · 开放（43）</option><option value="PR · 草稿">PR · 草稿（9）</option><option value="PR · 关闭未合入">PR · 关闭未合入（6）</option><option value="议题 · 已关闭">议题 · 已关闭（3）</option></select></label>
+   <label>需求主题<select id="ref-topic"><option value="">全部主题</option><option value="用户历史与快照">用户历史与快照（21）</option><option value="实例共享与设备传输">实例共享与设备传输（17）</option><option value="调度、图执行与迁移">调度、图执行与迁移（24）</option><option value="模型与复用边界">模型与复用边界（31）</option><option value="性能、精度与回归">性能、精度与回归（21）</option></select></label>
+   <label>类型与状态<select id="ref-type"><option value="">全部状态</option><option value="openPR">开放 PR（含 9 个草稿，共 52 个）</option><option value="RFC">全部 RFC（46）</option><option value="RFC · 讨论中">RFC · 讨论中（40）</option><option value="RFC · 已关闭">RFC · 已关闭（6）</option><option value="PR · 已合入">PR · 已合入（7）</option><option value="PR · 开放">PR · 开放（43）</option><option value="PR · 草稿">PR · 草稿（9）</option><option value="PR · 关闭未合入">PR · 关闭未合入（6）</option><option value="议题 · 已关闭">议题 · 已关闭（3）</option></select></label>
    <button id="ref-clear" type="button">清除筛选</button>
  </div>
- <div class="ref-summary"><output id="ref-count" aria-live="polite">共 113 项</output><a href="#requirements">返回需求对照 ↑</a></div>
+ <div class="ref-summary"><output id="ref-count" aria-live="polite">共 114 项</output><a href="#requirements">返回需求对照 ↑</a></div>
  <div class="ref-list" role="list" aria-label="相关 RFC、议题和代码">
 <div class="ref-row RFC" role="listitem" data-cat="RFC" data-topic="用户历史与快照" data-type="RFC · 讨论中">
  <a href="https://github.com/vllm-project/vllm-gr/issues/520" target="_blank" rel="noopener noreferrer"><b>#520</b> [RFC]: User-Level KV Cache Management with HBM Residency and Mooncake Snapshots</a>
@@ -1104,6 +1078,9 @@
 <div class="ref-row RFC" role="listitem" data-cat="RFC" data-topic="用户历史与快照" data-type="RFC · 讨论中">
  <a href="https://github.com/vllm-project/vllm-gr/issues/1434" target="_blank" rel="noopener noreferrer"><b>#1434</b> [RFC]: Discover and revoke committed user KV snapshots across Beam engines</a>
  <div><span>RFC · 讨论中</span> <span>用户历史与快照</span> <span>@candanzg</span></div></div>
+<div class="ref-row RFC" role="listitem" data-cat="RFC" data-topic="实例共享与设备传输" data-type="RFC · 讨论中">
+ <a href="https://github.com/vllm-project/vllm-gr/issues/1438" target="_blank" rel="noopener noreferrer"><b>#1438</b> [RFC]: Qualify same-host SSD offload and DRAM warmup for Beam KV on Ascend and CUDA</a>
+ <div><span>RFC · 讨论中</span> <span>实例共享与设备传输</span> <span>@candanzg</span></div></div>
 <div class="ref-row RFC" role="listitem" data-cat="RFC" data-topic="实例共享与设备传输" data-type="RFC · 讨论中">
  <a href="https://github.com/vllm-project/vllm-gr/issues/1435" target="_blank" rel="noopener noreferrer"><b>#1435</b> [RFC]: Verify remote-only KV restores and safe failover for Beam workers on two hosts</a>
  <div><span>RFC · 讨论中</span> <span>实例共享与设备传输</span> <span>@candanzg</span></div></div>
