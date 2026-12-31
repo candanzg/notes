@@ -1,0 +1,591 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>vLLM-GR 分布式 KV Cache 设计与实施方案</title><style>*{box-sizing:border-box}html{scroll-padding-top:22px;scroll-behavior:smooth}body{--ink:#142e3e;--sub:#506676;--sea:#006b66;--light:#e6f4f1;--edge:#d8e1e3;--slate:#f3f6f5;background:#f4f6f5;color:var(--ink);font-family:"Segoe UI","Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC",sans-serif;font-size:16px;line-height:1.88;overflow-wrap:anywhere;margin:0;text-rendering:optimizeLegibility}a{color:var(--sea);text-underline-offset:4px;text-decoration-thickness:1px}a:hover{color:#154368}button,a,input,select{accent-color:var(--sea)}button,select{font:inherit}button{border:1px solid var(--edge);color:var(--ink);background:white;border-radius:7px;padding:.4rem .85rem;cursor:pointer}button:hover{background:var(--light)}:focus-visible{outline:3px solid #b7660a;outline-offset:2px}#progress{position:fixed;z-index:30;top:0;left:0;background:#11ad98;height:3px;width:0}.frame{max-width:1450px;margin:0 auto;display:grid;grid-template-columns:252px minmax(0,1fr);gap:34px;padding:30px 3.1% 80px}aside{position:sticky;top:26px;align-self:start;max-height:calc(100vh - 46px);overflow:auto;padding:16px 5px 18px 0}.brand{display:flex;align-items:center;gap:11px;padding-left:8px;font-weight:750;font-size:23px;letter-spacing:-1px;color:var(--ink);text-decoration:none}.logo{display:flex;gap:3px;align-items:center}.logo i{display:block;background:#008878;border-radius:3px;height:29px;width:8px;transform:skewY(-25deg)}.logo i:first-child{height:16px}.logo i:last-child{height:22px;background:#213d54}.kicker{font:600 11px/1.5 Consolas,monospace;letter-spacing:1.6px;text-transform:uppercase}aside .kicker{margin:14px 0 20px 9px;color:var(--sub)}nav a{display:flex;align-items:center;gap:11px;padding:9px 10px;border-radius:6px;color:#495e6b;line-height:1.6;text-decoration:none;font-size:14px;margin-bottom:3px}nav a span,.no{font:600 13px/1.4 Consolas,monospace;color:#74888e;letter-spacing:.8px}nav a[aria-current=true]{color:#00564f;background:#dcece7;font-weight:700}nav a:hover{background:#e7eeeb}nav a[aria-current=true] span{color:#006b66}.sideActions{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0 8px;font-size:13px;align-items:center}.sideActions a{text-decoration:none;color:var(--ink);border:1px solid var(--edge);border-radius:7px;padding:.4rem .85rem;background:white}.sideActions a:hover{background:var(--light)}main{min-width:0}.hero{color:white;position:relative;isolation:isolate;background:#102e40;overflow:hidden;border-radius:16px;padding:clamp(28px,4vw,54px)}.hero:after{content:"";position:absolute;inset:0;z-index:-1;background-image:radial-gradient(circle,#c5ede322 1px,transparent 1.4px);background-size:17px 17px;mask-image:linear-gradient(110deg,transparent 34%,black)}.meta{display:flex;align-items:center;justify-content:space-between;gap:14px;color:#a6e4d9}.meta .kicker{font-size:12px}.draft{color:#f0d9a4;font-size:13px;border:1px solid #b2a68077;padding:3px 12px;border-radius:25px}.hero h1{font-weight:700;letter-spacing:-1.3px;font-size:clamp(31px,3.35vw,48px);line-height:1.28;margin:30px 0 18px}.hero h1 span{font-size:.68em;color:#93d8c9;letter-spacing:.8px;font-weight:550}.hero p{max-width:725px;color:#dce9ec;font-size:16px;line-height:1.88;margin:0}.hero p strong{color:white}.ribbon{display:flex;gap:0 16px;flex-wrap:wrap;align-items:center;margin-top:30px;border-top:1px solid #8ca8b144;padding-top:17px;font-size:13px;color:#bbd6dc}.ribbon a{color:#d2f1ec}.ribbon b{color:#6addc2;margin-left:auto;font-weight:600}.paper{border:1px solid #dce3e3;margin-top:20px;background:#fff;border-radius:14px;padding:clamp(20px,3.6vw,50px);box-shadow:0 4px 14px #112b3803}section+section{border-top:1px solid #cfddde;margin-top:55px;padding-top:45px}section h2{display:flex;align-items:center;gap:14px;line-height:1.42;font-size:clamp(23px,2.15vw,29px);letter-spacing:-.45px;margin:0 0 20px;font-weight:680}.no{color:var(--sea);border-top:3px solid #168d7c;padding-top:5px;font-size:16px;min-width:30px}.anchor{font-size:15px;color:#668b8a;visibility:hidden;text-decoration:none}h2:hover .anchor,.anchor:focus{visibility:visible}h3{font-size:20px;line-height:1.55;letter-spacing:-.3px;margin:33px 0 14px;color:#1b4253}p{margin:14px 0}p,li{color:#2b4453}strong{color:var(--ink)}ol,ul{margin:12px 0;padding-left:1.5em}li{padding-left:5px;margin:10px 0}li::marker{color:#00766b;font-weight:bold}p code,li code,td code{font: .9em/1.65 Consolas,monospace;background:#f1f5f6;border-radius:4px;padding:2px 4px;color:#12485a;overflow-wrap:anywhere}pre{white-space:pre-wrap;background:#142f40;color:#dbf4ed;padding:20px 23px;border-radius:9px;font:14px/1.95 Consolas,"Microsoft YaHei",monospace}pre code{font:inherit}.tw{margin:20px 0;overflow:auto;border:1px solid var(--edge);border-radius:9px}table{font-size:14.4px;text-align:left;line-height:1.75;border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{vertical-align:top;border-bottom:1px solid var(--edge);padding:12px 14px;min-width:90px}th{background:#e9f2f0;color:#164d4b;font-weight:660}tr:last-child td{border-bottom:0}tbody tr:nth-child(even) td{background:#f8faf9}tbody tr:hover td{background:#f0f9f6}td:first-child{font-weight:600;color:#153e50;min-width:117px}table.n3 td:first-child{width:20%}table.n3 td:nth-child(2){width:38%}table.n2 td:first-child{width:27%}table.n4 td:first-child{width:14%}table.n7{min-width:690px;font-size:13.6px}table.n7 td,table.n7 th{min-width:65px;padding:10px}table.n7 td:first-child{min-width:122px}#s03 .tw:nth-last-child(1) td:first-child{width:25%}#s01 .tw+p,#s08>p:first-of-type{background:#ecf7f4;padding:15px 19px;border-left:3px solid #108776;border-radius:0 8px 8px 0}#s01 .tw+p strong{color:#006e65}figure{margin:22px 0;border:1px solid #ccdede;border-radius:11px;background:#f7faf9;padding:18px 20px 15px}figure figcaption{display:flex;align-items:baseline;justify-content:space-between;gap:9px;margin-bottom:12px;font-size:15px;line-height:1.55;font-weight:bold}figure figcaption span{font-size:12px;color:var(--sea);letter-spacing:.5px;font-weight:600}figure svg{width:100%;display:block;min-width:650px}.draw{overflow:auto}.figtext{font-size:13px;color:#546872;margin:6px 0 0}.road{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:4px 0 18px;border:1px solid var(--edge);border-radius:9px;overflow:hidden}.road div{padding:13px 11px;background:#f4f6f6;font-size:14px;text-align:center;font-weight:620}.road div+div{border-left:1px solid #d2dfde}.road div:nth-child(-n+2){background:#dff2ec;color:#035f54}.road span{display:block;font:600 12px/1.5 Consolas,monospace;letter-spacing:.5px;color:#5e747c;margin-bottom:4px}.road div:nth-child(-n+2) span{color:#007b6c}.calc{padding:22px 25px;border:1px solid #c2dcd6;border-radius:12px;background:#f4f9f7;margin:22px 0}.calcTop{display:flex;gap:15px;align-items:center;justify-content:space-between}.calcTop b{font-size:19px}.calcTop button{font-size:13px}.ctrls{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin:17px 0}.ctrls label{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;font-weight:600;color:#375867}.ctrls output{color:#006e65;font-weight:700}input[type=range]{display:block;width:100%;margin:14px 0 4px;cursor:pointer}.result{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid #c7ddd7;border-bottom:1px solid #c7ddd7;padding:15px 0;gap:16px}.result b{font-size:clamp(24px,2.3vw,34px);font-weight:640;line-height:1.3;font-variant-numeric:tabular-nums;color:#0c4d50}.result span{display:block;color:#415663;font-size:13px}.result em{font-size:13px;font-style:normal;color:#42636d;margin-left:5px}.bars{display:flex;gap:2px;overflow:hidden;border-radius:4px;height:14px;margin:18px 0 9px}.bars i{height:100%;background:#156159}.bars i:nth-child(2){background:#5294bc}.bars i:nth-child(3){background:#ca8529}.legend{display:flex;gap:7px 17px;flex-wrap:wrap;color:#415663;font-size:13px}.legend span:before{content:"";display:inline-block;background:#156159;width:9px;height:9px;border-radius:2px;margin-right:6px}.legend span:nth-child(2):before{background:#5294bc}.legend span:nth-child(3):before{background:#ca8529}.calc p{font-size:13px;margin:11px 0 0;color:#4a626d}.end{display:flex;justify-content:space-between;align-items:center;margin:24px 2px;color:var(--sub);font-size:13px}.end a{font-size:14px}.phone{display:none}
+@media(max-width:1050px){.frame{grid-template-columns:205px minmax(0,1fr);padding:20px 2.5%;gap:18px}nav a{font-size:13px;gap:8px;padding:8px}th,td{padding:10px}figure{padding:15px}figure svg{min-width:600px}.paper{padding:28px}.sideActions{margin-left:3px}.sideActions button,.sideActions a{padding:.35rem .58rem}}
+@media(max-width:850px){html{scroll-padding-top:65px}.frame{display:block;padding:0 2.3% 24px}aside{display:none}.phone{display:flex;background:#f4f6f5;position:sticky;top:0;z-index:10;gap:9px;align-items:center;justify-content:space-between;height:56px}.phone select{max-width:60%;font-size:14px;padding:6px;background:#fff;border:1px solid var(--edge);border-radius:6px}.phone .brand{font-size:18px;padding:0}.hero{padding:28px}.paper{padding:25px 22px}.ribbon b{margin-left:0}.n2,.n3,.n4{min-width:560px}table{font-size:14px}figure svg{min-width:635px}.ctrls{grid-template-columns:1fr}.road{grid-template-columns:1fr 1fr}.road div:last-child{grid-column:1/-1}section+section{margin-top:36px;padding-top:34px}}
+@media(max-width:550px){body{font-size:15px}.paper{padding:23px 16px}.hero{padding:23px 18px}.hero h1{margin:22px 0 15px;font-size:28px}.hero p{font-size:14px}.meta .kicker{font-size:10px;letter-spacing:1px}.draft{font-size:11px;padding:3px 8px}.ribbon{margin-top:21px;font-size:12px}.ribbon b{display:none}section h2{font-size:21px;gap:9px}.no{min-width:22px}.calc{padding:16px 12px}.calcTop b{font-size:16px}.result{grid-template-columns:1fr 1fr;gap:10px}.result div:last-child{grid-column:1/-1}.result b{font-size:23px}h3{font-size:18px}pre{font-size:12px;padding:15px}figure{padding:14px 10px}figure figcaption{flex-wrap:wrap}.draw:after,.tw:after{content:'左右滑动查看完整内容';display:block;position:sticky;left:0;font-size:12px;color:#536a77;padding:6px 8px}.legend{gap:3px 10px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@page{size:A4;margin:15mm 14mm}
+@media print{*{print-color-adjust:exact;-webkit-print-color-adjust:exact}body{background:white;font-size:10pt;line-height:1.55}.frame{display:block;margin:0;padding:0;max-width:none}.phone,#progress,aside,.sideActions,.end,.anchor,button,.ribbon a,.ctrls input{display:none!important}.hero{padding:7mm;border-radius:0}.hero h1{font-size:24pt;margin:13px 0}.hero p{font-size:10.5pt}.ribbon{margin-top:15px;padding-top:10px}.paper{border:0;padding:0;margin:0;box-shadow:none}section,section+section{margin-top:0;padding-top:7mm;border:0}section h2{font-size:16pt;margin:0 0 8px}h3{margin-top:16px;font-size:12pt}h2,h3,figcaption{break-after:avoid}tr,pre,figure,.calc,.road,li{break-inside:avoid}p,li{widows:2;orphans:2;margin:7px 0}.tw,.draw{overflow:visible;border:none}.tw{margin:10px 0}table,table.n7{font-size:8.7pt;line-height:1.5;min-width:0;width:100%}th,td,td:first-child,table.n7 td,table.n7 th{padding:6px;min-width:0!important}table.n7{font-size:8pt}figure svg{min-width:0}.calc{padding:10px 16px}.ctrls{display:grid;grid-template-columns:1fr 1fr;margin:9px 0}.calc p,.legend,.figtext,.ctrls label,.result span{font-size:8.5pt}.result{padding:7px 0}.result b{font-size:18pt}.calcTop b{font-size:12pt}.road{grid-template-columns:repeat(5,minmax(0,1fr))}.road div{font-size:9pt;padding:10px 5px}figure{padding:10px}pre{font-size:8.3pt;padding:10px}a{text-decoration:none}section table td:first-child{min-width:0}.tw:after,.draw:after{display:none!important}}</style></head><body id="top"><div id="progress"></div><div class="frame"><aside><a class="brand" href="#top"><span aria-hidden="true" class="logo"><i></i><i></i><i></i></span>vLLM-GR</a><div class="kicker">DESIGN REVIEW　/　2026.12</div><nav aria-label="章节导航"><a href="#s01"><span>01</span>决策与范围</a><a href="#s02"><span>02</span>物理分层与放置</a><a href="#s03"><span>03</span>软件分工与接入点</a><a href="#s04"><span>04</span>查询、加载与写回</a><a href="#s05"><span>05</span>页数、容量与时延模型</a><a href="#s06"><span>06</span>用户历史与版本一致性</a><a href="#s07"><span>07</span>故障回退与资源保护</a><a href="#s08"><span>08</span>实施路线与交付物</a><a href="#s09"><span>09</span>验证矩阵与上线判据</a><a href="#s10"><span>10</span>源码基线与相关设计</a></nav><div class="sideActions"><button id="print">打印 / PDF</button><a href="#calc">传输估算</a></div></aside><div class="phone"><a class="brand" href="#top"><span aria-hidden="true" class="logo"><i></i><i></i><i></i></span>vLLM-GR</a><select id="sections" aria-label="跳转到章节"><option value="s01">01　决策与范围</option><option value="s02">02　物理分层与放置</option><option value="s03">03　软件分工与接入点</option><option value="s04">04　查询、加载与写回</option><option value="s05">05　页数、容量与时延模型</option><option value="s06">06　用户历史与版本一致性</option><option value="s07">07　故障回退与资源保护</option><option value="s08">08　实施路线与交付物</option><option value="s09">09　验证矩阵与上线判据</option><option value="s10">10　源码基线与相关设计</option></select></div><main><header class="hero"><div class="meta"><span class="kicker">vLLM-GR　/　2026.12.31</span><span class="draft">方案评审稿 · 待实测</span></div><h1>分布式 KV Cache<br><span>设计与实施方案</span></h1><p><strong>建议先交付同机双实例复用。</strong> 实例 A 用一次 Prefill 写入共享前缀，实例 B 在本卡缓存为空时从同机 DRAM 恢复，只计算变化的末尾。用这条路径验证正确性、净收益与故障回退，再扩展至跨机内存池。</p><div class="ribbon"><span>Ascend 950DT</span><span>vLLM 0.36.0</span><span>离线 Beam Search</span><b><a href="#s08">实施路线 ↓</a></b></div></header><article class="paper"><section id="s01"><h2><span class="no">01</span>决策与范围<a aria-label="链接至本节" class="anchor" href="#s01">#</a></h2>
+<p>推荐请求可以写成 <code>历史 + C1</code> 和 <code>历史 + C2</code>。两次请求共享一段历史，C 是变化的候选或上下文。只要历史位置的注意力不依赖后续候选，且模型、位置、掩码、输入表示和缓存布局兼容，就能复用这段历史的 KV。每次请求仍独立执行末尾 Prefill、首步选 Beam 和后续 Decode。</p>
+<div class="tw" tabindex="0"><table class="n3">
+<thead>
+<tr>
+<th>决策</th>
+<th>首版选择</th>
+<th>原因</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>对外语义</td>
+<td>沿用完整输入，共享前缀缓存默认关闭，按需启用</td>
+<td>现有请求无需 UID，缺页或存储故障时可以重算</td>
+</tr>
+<tr>
+<td>共享介质</td>
+<td>每台主机先部署独立的 Mooncake Store 内存服务，SSD 卸载关闭</td>
+<td>生产前缀的推理实例退出后，独立服务仍可持有副本</td>
+</tr>
+<tr>
+<td>执行边界</td>
+<td>每个实例单卡、单 rank、单 KV 组，FP16 或 BF16，常规因果文本解码器</td>
+<td>两个独立实例可以分别持有不同的物理页，避免首版引入分片重组</td>
+</tr>
+<tr>
+<td>首个场景</td>
+<td>Qwen3-30B-A3B，输入 10,240，Beam 128，输出 3，批次 1，有约束与无约束分别验收</td>
+<td>测冷算、本卡命中、同机恢复及故障回退，要求 Prefill 和 Decode 均走已捕获的图</td>
+</tr>
+<tr>
+<td>后续范围</td>
+<td>跨机共享、混合批、按收益复制、可选冷存储。用户历史版本管理独立推进</td>
+<td>逐步验证容量和访问距离的代价，隔离接口语义变化</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>首版成功的证据</strong>　B 的本地命中为 0，真实读到 A 写出的 KV，逐层 K/V 数据校验通过，实际 Prefill 从 10,240 缩短到 128。相同输入的推理结果通过精度检验，且含查找与搬运的端到端时间优于直接重算。以上均为验收目标，尚未进行设备实测。</p>
+<h3>1.1 三种需求对应三种机制</h3>
+<div class="tw" tabindex="0"><table class="n3">
+<thead>
+<tr>
+<th>具体需求</th>
+<th>推荐路径</th>
+<th>判断命中的依据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>现有调用方不增加参数，两个实例收到相同 token 前缀</td>
+<td><strong>先做</strong>。本地 APC 加 Mooncake Store</td>
+<td>同一隔离域、链式块哈希一致、连续完整页、目标设备已可读</td>
+</tr>
+<tr>
+<td>指定用户和历史版本，只允许复用已获准的历史段，支持精确失效</td>
+<td><strong>第二条路径</strong>。衔接社区 UserStoreConnector，增加跨实例目录</td>
+<td>用户、版本、长度、摘要、发布代次、有效期和布局都通过检查</td>
+</tr>
+<tr>
+<td>把单次请求拆成 Prefill 实例和 Decode 实例</td>
+<td>留到独立项目评估</td>
+<td>需要请求交接、路由、传输与 Decode 调度协议</td>
+</tr>
+</tbody>
+</table></div>
+<p>前两种缓存语义可以共用物理页映射、批量传输、事件同步和监控。每个请求只选一条查找路径。显式用户历史请求不能经普通 APC 找回已失效历史。对有按用户删除或限制历史边界要求的业务，应直接采用版本化路径。</p>
+<h3>1.2 首版边界</h3>
+<p>保留模型权重、Attention 计算、Beam 候选选择和 Decode 重排逻辑。首期不做张量并行分片重组、跨卡持有对方的物理页、分离式 Prefill/Decode、跨层流水加载或量化 KV。依赖未来候选的非因果历史、混合状态模型和未验证的布局走原有安全路径。</p>
+</section><section id="s02"><h2><span class="no">02</span>物理分层与放置<a aria-label="链接至本节" class="anchor" href="#s02">#</a></h2>
+<p><strong>建议先做同机两级缓存，再接跨机内存，最后按需引入冷存储。</strong> 下表的 L1–L4 表示 GR 的数据放置和访问成本层次。L2、L3 是同一个 Mooncake 内存池中靠近或远离请求的副本，数据在 A 机是 L2，从 B 机访问就是 L3。该编号只用于本方案，与芯片硬件 Cache 名称无关。</p>
+<figure><figcaption>图 01　物理位置决定恢复路径<span>四级放置 · 一个共享池</span></figcaption><div class="draw"><svg viewBox="0 0 880 400" role="img" aria-label="同机与远端 DRAM 共享一个目录，各自可以将所缺的 KV 加载到本卡 HBM。磁盘预热和热副本复制在后台进行。" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arr1a" markerWidth="6" markerHeight="6" orient="auto" refX="5" refY="3"><path d="M0 0 L6 3 L0 6 Z" fill="#af7127"/></marker><marker id="arr1g" markerWidth="6" markerHeight="6" orient="auto" refX="5" refY="3"><path d="M0 0 L6 3 L0 6 Z" fill="#438075"/></marker></defs><path d="M224 55 H311" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M541 55 H621" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M367 89 V119 H118 V145" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M224 179 H311" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M118 227 V336 H311" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M541 179 H621" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M541 336 H584 V202 H621" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M748 141 V96" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr1g)"/><path d="M748 297 V255 H508 V226" fill="none" stroke="#af7127" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arr1a)"/><path d="M398 297 V226" fill="none" stroke="#af7127" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arr1a)"/><path d="M850 89 V114 H508 V133" fill="none" stroke="#af7127" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arr1a)"/><rect x="12" y="21" width="212" height="68" fill="#123549" stroke="#123549" stroke-width="1.5" rx="10"/><text x="118" y="51" fill="#ffffff" font-size="17" font-weight="700" text-anchor="middle">选择推理实例</text><text x="118" y="74" fill="#b4e6df" font-size="14" font-weight="500" text-anchor="middle">比较队列与数据距离</text><rect x="318" y="21" width="223" height="68" fill="#e1f2eb" stroke="#8ec4b1" stroke-width="1.5" rx="10"/><text x="429.5" y="51" fill="#075949" font-size="17" font-weight="700" text-anchor="middle">L1 · 本卡 HBM</text><text x="429.5" y="74" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">锁定可用的本地前缀</text><rect x="628" y="21" width="240" height="68" fill="#123549" stroke="#123549" stroke-width="1.5" rx="10"/><text x="748" y="51" fill="#ffffff" font-size="17" font-weight="700" text-anchor="middle">本卡 Prefill 与 Decode</text><text x="748" y="74" fill="#b4e6df" font-size="14" font-weight="500" text-anchor="middle">只计算未覆盖的输入</text><text x="582" y="43" fill="#307466" font-size="13" font-weight="600" text-anchor="middle">已足够</text><rect x="12" y="152" width="212" height="75" fill="#ffffff" stroke="#bbcdd1" stroke-width="1.5" rx="10"/><text x="118" y="185.5" fill="#233f50" font-size="17" font-weight="700" text-anchor="middle">共享池目录</text><text x="118" y="208.5" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">批量查询副本与代价</text><text x="241" y="111" fill="#307466" font-size="13" font-weight="600" text-anchor="middle">需要更多前缀</text><rect x="318" y="140" width="223" height="78" fill="#e6f0f8" stroke="#98b9ce" stroke-width="1.5" rx="10"/><text x="429.5" y="175" fill="#1a5072" font-size="17" font-weight="700" text-anchor="middle">L2 · 同机 DRAM</text><text x="429.5" y="198" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">同机独立 Store 持有</text><rect x="318" y="297" width="223" height="78" fill="#e6f0f8" stroke="#98b9ce" stroke-width="1.5" rx="10"/><text x="429.5" y="332" fill="#1a5072" font-size="17" font-weight="700" text-anchor="middle">L3 · 远端 DRAM</text><text x="429.5" y="355" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">另一台主机持有</text><text x="213" y="325" fill="#376582" font-size="14" font-weight="500" text-anchor="middle">可从远端直接补页</text><rect x="628" y="141" width="240" height="77" fill="#e1f2eb" stroke="#8ec4b1" stroke-width="1.5" rx="10"/><text x="748" y="175.5" fill="#075949" font-size="17" font-weight="700" text-anchor="middle">校验目标页与回执</text><text x="748" y="198.5" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">等待全部目标页可读</text><rect x="628" y="297" width="240" height="78" fill="#fcf1dc" stroke="#e3bd7b" stroke-width="1.5" rx="10"/><text x="748" y="332" fill="#845119" font-size="17" font-weight="700" text-anchor="middle">L4 · NVMe SSD</text><text x="748" y="355" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">可选冷层，后台恢复</text><text x="661" y="246" fill="#89581e" font-size="14" font-weight="600" text-anchor="middle">预测后预热</text><text x="387" y="259" fill="#89581e" font-size="14" font-weight="600" text-anchor="end">热点复制</text><text x="634" y="108" fill="#89581e" font-size="13" font-weight="600" text-anchor="middle">异步写回</text></svg></div></figure>
+<p>图中实线表示在线请求依赖，虚线表示可选后台工作。跨机直达目标页的能力需要单独验证。中转缓冲在传输结束后即可复用，只有被目录登记、能供后续请求读取的数据才计作 L2 缓存。</p>
+<div class="tw" tabindex="0"><table class="n4">
+<thead>
+<tr>
+<th>层级</th>
+<th>KV 所在位置</th>
+<th>适合保留的内容</th>
+<th>请求到来时怎么用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L1 热</td>
+<td>执行请求的 NPU HBM</td>
+<td>运行中不可逐出的页、近期反复使用的历史前缀</td>
+<td>直接引用本地页表。先给活跃请求和 Decode 留足空间，空闲页才用于驻留</td>
+</tr>
+<tr>
+<td>L2 温</td>
+<td><strong>同机</strong> CPU DRAM，优先靠近目标卡的 NUMA 节点</td>
+<td>单机多实例共享、预计近期要再访问的完整 Prompt 页</td>
+<td>由独立 Store 进程持有。优先尝试批量加载到本卡已预留的页。设备直搬不成立时走受限的主机中转</td>
+</tr>
+<tr>
+<td>L3 共享</td>
+<td><strong>其他主机</strong>的 DRAM，可按同互连域、跨域分别计时</td>
+<td>跨实例复用的长历史、其他主机已持有的前缀</td>
+<td>先比较路由到原实例与跨机 GET 的成本。必要时从远端补本机所缺的完整页，验证后供 Attention 使用</td>
+</tr>
+<tr>
+<td>L4 冷，可选</td>
+<td>Store 节点的 NVMe SSD</td>
+<td>复用间隔长、值得保留且可提前预测访问的历史</td>
+<td>优先通过后台预热恢复到 DRAM。在线只剩磁盘副本且预计超预算时，保留已就绪前缀并重算剩余输入</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>另一张卡上的 HBM</strong> 是另一个实例的 L1。若请求还没有绑定实例，优先考虑把请求交给持有该前缀且队列较短的实例。跨卡直拷作为后续可选路径，需单独验证互连、访问权限、源页锁定和传输代价。首版无需在其他卡上额外常驻一份 KV，也不跨进程借用页号。片上临时工作区不承担跨请求持久缓存。</p>
+<h3>2.1 一段历史的生命周期</h3>
+<p>以用户先后请求 <code>历史 + C1</code>、<code>历史 + C2</code> 为例。假设历史 正好覆盖 79 个完整页，两个候选段各有 128 个 token，首轮关闭磁盘卸载。</p>
+<div class="tw" tabindex="0"><table class="n3">
+<thead>
+<tr>
+<th>时刻</th>
+<th>物理动作</th>
+<th>如何判定命中</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A 机实例甲首次收到请求</td>
+<td>本卡完成 Prefill。对预计会复用的历史，后台向 A 机 DRAM 写一个副本，完成前保留源页引用</td>
+<td>本次冷算。PUT 成功后才对其他实例可见</td>
+</tr>
+<tr>
+<td>A 机实例甲再收到请求</td>
+<td>直接使用仍在 HBM 的历史。若页池紧张且没有活动引用，可逐出已保存页</td>
+<td>L1 命中，无 GET。已有可用副本时逐出无需再写</td>
+</tr>
+<tr>
+<td>A 机实例乙第一次收到同样历史</td>
+<td>用实例乙自己的页号，从 A 机 DRAM 加载。实例甲的原请求结束后仍可读取</td>
+<td>L2 命中。逐页比对 K/V，确认跨进程共享生效</td>
+</tr>
+<tr>
+<td>B 机第一次收到同样历史</td>
+<td>没有本地副本时，按剩余预算从 A 机取回。B 机若已有 32 个完整页，在共享池覆盖全部 79 页时仅补 47 页</td>
+<td>L3 命中。数据在目标设备可读前不得跳过计算</td>
+</tr>
+<tr>
+<td>B 机后续频繁访问</td>
+<td>在有容量且收益覆盖复制成本时，把 A 机副本异步复制到 B 机 DRAM。确认新副本成功后更新位置记录</td>
+<td>后续 B 机其他卡可走 L2。直接 GET 到 HBM 不能计作 DRAM 已回填</td>
+</tr>
+<tr>
+<td>长时间无人访问</td>
+<td>优先释放无引用的 HBM 页及多余 DRAM 副本。低价值内容直接删除。启用冷层后，高重算成本的长历史可转存 SSD</td>
+<td>下次可提前预热。版本过期或被撤销时，各层同步禁止新命中，等待在途读写排空再物理回收</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>保留策略</strong>　首版建议在内存池内单副本、本机优先。热门长历史可以首次写回，低复用或短前缀采取二次访问再准入。容量紧张时优先保留单位字节能节省更多重算时间的连续前缀，尽量从靠后的页开始淘汰。对要求完整发布的用户快照，以整个版本为准，部分缺失不能冒充整份命中。禁止后台写回和预热挤占前台 GET 所需的缓冲与带宽。</p>
+<h3>2.2 服务部署与物理约束</h3>
+<ul>
+<li><a rel="noopener noreferrer" target="_blank" href="https://docs.vllm.ai/en/v0.36.0/features/mooncake_store_connector_usage/">vLLM 0.36 的 Store 配置</a> 支持独立 Store 进程持有内存。请求方的 <code>local_buffer_size</code> 是私有工作缓冲。社区 <a rel="noopener noreferrer" target="_blank" href="https://github.com/zhiweiyi11/vllm-gr/blob/f81fed8e98278a394ccc12c485d8fa59bc00bd4d/vllm_gr/v1/distributed/kv_transfer/user_store/backends/local_host.py#L14-L36">#1084 的 local_host 后端</a> 把数据放在进程内字典里。二者都不能直接证明同机多实例共享成立。</li>
+<li>Mooncake 的<a rel="noopener noreferrer" target="_blank" href="https://github.com/kvcache-ai/Mooncake/blob/05c1af6cc055b6b54f4eb50c59ccd9caa0703bfe/mooncake-store/include/replica_selection.h#L126-L190">副本选择</a>使用<a rel="noopener noreferrer" target="_blank" href="https://github.com/kvcache-ai/Mooncake/blob/05c1af6cc055b6b54f4eb50c59ccd9caa0703bfe/mooncake-store/include/client_service.h#L995-L1002">客户端本地端点集合</a>。同一服务器上的独立进程需要核实实际端点和放置。默认选择器还区分 NOF、普通本地盘等介质，L1–L4 是这里建议的业务策略。首版使用只含内存的共享池。</li>
+<li><a rel="noopener noreferrer" target="_blank" href="https://github.com/kvcache-ai/Mooncake/blob/05c1af6cc055b6b54f4eb50c59ccd9caa0703bfe/mooncake-store/src/client_service.cpp#L7054-L7092">设备目标缓冲会绕过主机热缓存的部分逻辑</a>。需要本机 DRAM 副本时显式提交<a rel="noopener noreferrer" target="_blank" href="https://github.com/kvcache-ai/Mooncake/blob/05c1af6cc055b6b54f4eb50c59ccd9caa0703bfe/mooncake-integration/store/store_py.cpp#L4742-L4775">复制任务</a>，核对任务完成和实际位置后才计为晋升。</li>
+<li><a rel="noopener noreferrer" target="_blank" href="https://kvcache-ai.github.io/Mooncake/design/store/ssd-offload.html">Mooncake SSD 卸载</a> 开启后，内存副本缺失可能触发同步读盘。<a rel="noopener noreferrer" target="_blank" href="https://github.com/kvcache-ai/Mooncake/blob/05c1af6cc055b6b54f4eb50c59ccd9caa0703bfe/mooncake-integration/store/store_py.cpp#L3908-L3921">存在性查询</a> 只说明对象存在。<a rel="noopener noreferrer" target="_blank" href="https://github.com/kvcache-ai/Mooncake/blob/05c1af6cc055b6b54f4eb50c59ccd9caa0703bfe/mooncake-integration/store/store_py.cpp#L4701-L4725">副本描述</a> 能区分介质，但查询后副本可能变化。需要严格控制尾延迟时，首版应将热池和冷存储隔离。</li>
+<li>950DT 实际是否具备相应设备直搬、跨卡访问和跨机互连条件，需现场验证。若系统启用了远端内存映射，还要核对内存真实归属，不能仅凭本机可见的 NUMA 编号推断物理距离。</li>
+</ul>
+</section><section id="s03"><h2><span class="no">03</span>软件分工与接入点<a aria-label="链接至本节" class="anchor" href="#s03">#</a></h2>
+<ul>
+<li><strong>vLLM</strong> 管物理页的分配、引用计数和回收。实例之间只传内容标识与 KV 数据，不交换可直接使用的页号或地址。</li>
+<li><strong>GR Scheduler</strong> 管批次成员、可复用范围、调度预算、图形状和失败回退。每个请求只生成一次加载计划，V1 的后续回调消费同一份计划。</li>
+<li><strong>GR Worker</strong> 在图外处理查表、GET、PUT 和同步。注册当前实例每层 K、V 的有效范围，按真实 stride、页号和布局计算地址。再次分配 KV 池或重载权重时先排空再重新注册。</li>
+<li><strong>Mooncake</strong> 管共享数据的定位和传输。Master 负责对象位置与副本等元信息，客户端通过传输引擎读写数据。测试中让独立 Store 服务拥有数据，验证写入方退出后另一实例仍能读。</li>
+<li><strong>Beam 边界</strong>　<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/blob/75fbba86017e3ba37c6c3e10f6bd7cc46ca5d614/docs/design/feature/npu_decode_execution.md#L11-L39">共享 Prompt 和会话私有后缀</a> 分开。只保存真实、完整且已产出的 Prompt 页。排除尾部半页、填充、预留位置、占位 token、候选分数、约束状态和每个 Beam 的后缀。对外声明历史长度的请求还要截断在历史末端。Beam 128 不会产生 128 份 Prompt 传输。</li>
+</ul>
+<h3>3.1 现有能力与适配缺口</h3>
+<div class="tw" tabindex="0"><table class="n3">
+<thead>
+<tr>
+<th>已核对的源码或方案</th>
+<th>可以直接借鉴的机制</th>
+<th>GR 要补的部分</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/distributed/kv_transfer/kv_connector/factory.py#L263-L277">vLLM 0.36.0 的三类 Mooncake 连接器</a></td>
+<td>采用 <code>MooncakeStoreConnector</code> 的共享池模式。另两个连接器侧重 P/D 点对点传输</td>
+<td>在现有 Beam 调度里接入一条受控的 V1 连接器路径</td>
+</tr>
+<tr>
+<td><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/distributed/kv_transfer/kv_connector/v1/mooncake_store/scheduler.py#L211-L320">调度侧</a>与<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/distributed/kv_transfer/kv_connector/v1/mooncake_store/worker.py#L2730-L2749">执行侧</a></td>
+<td>入队预查、返回新增命中长度、分配后绑定页号。远端全命中也保留首步 logits 所需的计算</td>
+<td>在 GR 整批准入前得到可用长度，异步未完成和未命中分开处理</td>
+</tr>
+<tr>
+<td><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/v1/core/sched/scheduler.py#L1638-L1735">vLLM 原生调度</a>与<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/distributed/kv_transfer/kv_connector/v1/mooncake_store/scheduler.py#L783-L824">写回引用管理</a></td>
+<td>等待远端 KV、延迟公布页面、写回完成后解除独立引用、空闲时继续收回执</td>
+<td>把完成和失败回执接入 GR 异步输出，含没有模型 forward 的步骤</td>
+</tr>
+<tr>
+<td><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/blob/75fbba86017e3ba37c6c3e10f6bd7cc46ca5d614/vllm_gr/config/execution.py#L46-L79">GR 运行时限制</a>与<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/blob/75fbba86017e3ba37c6c3e10f6bd7cc46ca5d614/vllm_ascend_native/worker/async_output.py#L55-L57">Ascend 异步输出</a></td>
+<td>主干已有单 rank 异步 Beam 调度</td>
+<td>当前 Beam 拒绝 <code>kv_transfer_config</code>，该输出路径固定返回 <code>None</code>。仅放开配置会遗漏收尾、错误处理和设备同步</td>
+</tr>
+<tr>
+<td><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/blob/75fbba86017e3ba37c6c3e10f6bd7cc46ca5d614/vllm_gr/v1/core/user_kv_cache.py#L80-L137">GR 本地历史缓存</a>与<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/970">已合入的 #970</a></td>
+<td>已支持按用户和历史版本管理本地完整页，带真实输入摘要检查</td>
+<td>普通前缀复用与显式用户快照的权限和生命周期需要分开管理</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>版本选择</strong>　工作目录中的 vLLM 是 main。落地以 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/blob/75fbba86017e3ba37c6c3e10f6bd7cc46ca5d614/requirements/npu.txt">GR 依赖</a> 对应的 vLLM 0.36.0 为准。该版 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/distributed/kv_transfer/kv_connector/v1/mooncake_store/worker.py#L2448-L2484">Worker</a> 要求异步加载，保存路径创建 <code>torch.cuda.Event()</code>。应先核对 GR 原生 Ascend 后端的页布局、设备上下文、内存注册和事件语义。主干里的接口变化不能作为当前版本已经可用的证据。</p>
+<h3>3.2 连接器接口和配置边界</h3>
+<p>建议只在 GR 内保留一个 V1 适配层。优先复用 vLLM 的块键、调度回调及批量 Store 接口，在 GR 原生 Ascend 后端补齐页地址、设备事件与完成回执。避免同一请求同时走两套查找和搬运逻辑。以下是预计接入的职责，具体配置项需通过实现和真机校验后才能启用。</p>
+<div class="tw" tabindex="0"><table class="n3">
+<thead>
+<tr>
+<th>模块</th>
+<th>接入工作</th>
+<th>验证重点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>vllm_gr/config/execution.py</code></td>
+<td>仅放行通过能力检查的连接器和运行组合。检查 rank、KV 组、布局、dtype、图和内存预算</td>
+<td>禁用时无额外依赖和网络查询。启用不支持的组合时启动即报错</td>
+</tr>
+<tr>
+<td><code>gr_scheduler.py</code>、<code>beam_async_scheduler.py</code></td>
+<td>预查结果进入批次准入，外部已覆盖长度与 lookahead 只计算一次</td>
+<td>整批要么可执行，要么全部等待。不同请求可有不同命中长度</td>
+</tr>
+<tr>
+<td><code>vllm_ascend_native/worker/async_output.py</code> 与 Worker</td>
+<td>传递连接器输出，处理未运行 forward 的纯传输步骤。记录操作 ID、成功页范围和失败原因</td>
+<td>没有后续请求时也能获取回执并释放引用</td>
+</tr>
+<tr>
+<td>Mooncake 读写适配层</td>
+<td>绑定本地页，按对象顺序和各层真实地址批量 GET/PUT，校验结果</td>
+<td>禁止按连续页猜地址，覆盖非连续页、不同页号、重载与取消</td>
+</tr>
+<tr>
+<td>版本目录与存储后端</td>
+<td>仅在显式用户快照模式引入独立目录和跨实例版本检查</td>
+<td>常规前缀模式无需共享用户目录，快照失效不得被普通前缀绕过</td>
+</tr>
+</tbody>
+</table></div>
+</section><section id="s04"><h2><span class="no">04</span>查询、加载与写回<a aria-label="链接至本节" class="anchor" href="#s04">#</a></h2>
+<figure><figcaption>图 02　生产、恢复与计算时序<span>两个独立实例 · 单卡执行</span></figcaption><div class="draw"><svg viewBox="0 0 880 400" role="img" aria-label="A 异步写入完整 Prompt 页，B 查看本卡和共享池后预留目标页，等待加载和设备同步，执行剩余计算。加载失败时排空后重算。" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arr2a" markerWidth="6" markerHeight="6" orient="auto" refX="5" refY="3"><path d="M0 0 L6 3 L0 6 Z" fill="#af7127"/></marker><marker id="arr2g" markerWidth="6" markerHeight="6" orient="auto" refX="5" refY="3"><path d="M0 0 L6 3 L0 6 Z" fill="#438075"/></marker></defs><path d="M189 53 H234" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr2g)"/><path d="M418 53 H463" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr2g)"/><path d="M638 53 H685" fill="none" stroke="#af7127" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arr2a)"/><path d="M189 199 H234" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr2g)"/><path d="M418 199 H463" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr2g)"/><path d="M638 199 H685" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr2g)"/><path d="M780 91 V154" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr2g)"/><path d="M780 237 V300" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr2g)"/><path d="M692 345 H645" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr2g)"/><path d="M470 345 H425" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr2g)"/><path d="M726 237 V277 H100 V300" fill="none" stroke="#af7127" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arr2a)"/><path d="M554 237 V259 H665 V329 H685" fill="none" stroke="#438075" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"  marker-end="url(#arr2g)"/><rect x="12" y="15" width="177" height="76" fill="#123549" stroke="#123549" stroke-width="1.5" rx="10"/><text x="100.5" y="49" fill="#ffffff" font-size="17" font-weight="700" text-anchor="middle">实例 A</text><text x="100.5" y="72" fill="#b4e6df" font-size="14" font-weight="500" text-anchor="middle">历史 + 候选 1</text><rect x="241" y="15" width="177" height="76" fill="#e1f2eb" stroke="#8ec4b1" stroke-width="1.5" rx="10"/><text x="329.5" y="49" fill="#075949" font-size="17" font-weight="700" text-anchor="middle">完整 Prefill</text><text x="329.5" y="72" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">只选真实整页</text><rect x="470" y="15" width="168" height="76" fill="#ffffff" stroke="#bbcdd1" stroke-width="1.5" rx="10"/><text x="554" y="49" fill="#233f50" font-size="17" font-weight="700" text-anchor="middle">保留源页引用</text><text x="554" y="72" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">等待生产事件</text><rect x="692" y="15" width="176" height="76" fill="#e6f0f8" stroke="#98b9ce" stroke-width="1.5" rx="10"/><text x="780" y="49" fill="#1a5072" font-size="17" font-weight="700" text-anchor="middle">共享内存池</text><text x="780" y="72" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">写入成功后可读</text><text x="665" y="42" fill="#89581e" font-size="13" font-weight="700" text-anchor="middle">PUT</text><rect x="12" y="161" width="177" height="76" fill="#123549" stroke="#123549" stroke-width="1.5" rx="10"/><text x="100.5" y="195" fill="#ffffff" font-size="17" font-weight="700" text-anchor="middle">实例 B</text><text x="100.5" y="218" fill="#b4e6df" font-size="14" font-weight="500" text-anchor="middle">历史 + 候选 2</text><rect x="241" y="161" width="177" height="76" fill="#e1f2eb" stroke="#8ec4b1" stroke-width="1.5" rx="10"/><text x="329.5" y="195" fill="#075949" font-size="17" font-weight="700" text-anchor="middle">本卡查找与预查</text><text x="329.5" y="218" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">评估命中与图形状</text><rect x="470" y="161" width="168" height="76" fill="#ffffff" stroke="#bbcdd1" stroke-width="1.5" rx="10"/><text x="554" y="195" fill="#233f50" font-size="17" font-weight="700" text-anchor="middle">整批预留</text><text x="554" y="218" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">锁定目标页</text><rect x="692" y="161" width="176" height="76" fill="#e6f0f8" stroke="#98b9ce" stroke-width="1.5" rx="10"/><text x="780" y="195" fill="#1a5072" font-size="17" font-weight="700" text-anchor="middle">按缺口加载</text><text x="780" y="218" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">校验并等待设备同步</text><text x="793" y="131" fill="#246453" font-size="14" font-weight="700" text-anchor="start">GET</text><rect x="692" y="307" width="176" height="76" fill="#e1f2eb" stroke="#8ec4b1" stroke-width="1.5" rx="10"/><text x="780" y="341" fill="#075949" font-size="17" font-weight="700" text-anchor="middle">采纳可用长度</text><text x="780" y="364" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">整批就绪</text><rect x="470" y="307" width="168" height="76" fill="#e1f2eb" stroke="#8ec4b1" stroke-width="1.5" rx="10"/><text x="554" y="341" fill="#075949" font-size="17" font-weight="700" text-anchor="middle">剩余 Prefill</text><text x="554" y="364" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">保留首步 logits</text><rect x="241" y="307" width="177" height="76" fill="#123549" stroke="#123549" stroke-width="1.5" rx="10"/><text x="329.5" y="341" fill="#ffffff" font-size="17" font-weight="700" text-anchor="middle">本地 Decode</text><text x="329.5" y="364" fill="#b4e6df" font-size="14" font-weight="500" text-anchor="middle">Beam 私有后缀</text><rect x="12" y="307" width="177" height="76" fill="#fcf1dc" stroke="#e3bd7b" stroke-width="1.5" rx="10"/><text x="100.5" y="341" fill="#845119" font-size="17" font-weight="700" text-anchor="middle">失败后安全重算</text><text x="100.5" y="364" fill="#445e6c" font-size="14" font-weight="500" text-anchor="middle">排空传输再准入</text><text x="291" y="270" fill="#89581e" font-size="14" font-weight="600" text-anchor="middle">超时、短读或校验失败</text><text x="615" y="252" fill="#307466" font-size="13" font-weight="600" text-anchor="middle">无需加载</text></svg></div><div class="figtext">绿色实线为正常请求路径，橙色虚线表示异步保存或失败回退。</div></figure>
+<h3>4.1 一次计划贯穿整批准入</h3>
+<ol>
+<li>请求入队后，当本卡无法覆盖目标前缀时，用同一套 V1 块哈希预查共享池。异步返回尚未就绪时保留候选状态，并设置查找时限。进入 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/blob/75fbba86017e3ba37c6c3e10f6bd7cc46ca5d614/vllm_gr/v1/core/sched/beam_async_scheduler.py#L249-L306">GR 批次准入</a> 时检查本地真实命中，结合远端结果、图捕获范围和成本决定最终长度。在锁定本地页时重新核对，防止预查期间页面被逐出。</li>
+<li><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/blob/75fbba86017e3ba37c6c3e10f6bd7cc46ca5d614/vllm_gr/v1/core/sched/gr_scheduler.py#L512-L550">现有调度入口</a> 委托原生调度执行。应由同一个 V1 适配层提供并消费命中计划，避免 GR 预查后原生调度再做一轮不一致的查询。用原生 <code>num_external_computed_tokens</code> 和 <code>delay_cache_blocks</code> 表达预留与待加载。修正 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/blob/75fbba86017e3ba37c6c3e10f6bd7cc46ca5d614/vllm_gr/v1/core/sched/beam_async_scheduler.py#L453-L467">GR 的 lookahead 计算</a>，外部已计入的长度只计算一次。</li>
+<li>命中时先绑定本次分配的目标页，进入 <code>WAITING_FOR_REMOTE_KVS</code>。只运行连接器的步骤也要传递 metadata 和完成回执。前台调度线程不能阻塞等待由它自己驱动的回执。加载中的页不得提前作为本地命中对外公布。</li>
+<li>Worker 检查每个对象的返回码、长度、布局和完整性，等待目标设备可见。Scheduler 再核对请求、批次代次、操作 ID 和目标页。全部通过才采纳外部长度。B&gt;1 时所有成员就绪或已选择重算后，才允许 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/blob/75fbba86017e3ba37c6c3e10f6bd7cc46ca5d614/vllm_gr/v1/core/sched/beam_async_scheduler.py#L768-L787">一次性下发整个固定批次</a>。等待期间继续推进其他可运行批次及传输回执。</li>
+<li>Prefill 成功后，按真实 Prompt 长度封顶，为新增的已完成整页创建独立保存任务。在生成请求释放引用前给写回页独立加引用，等待生产事件后异步 PUT。加载和补算后的写回分成两个操作。写入完成后按任务 ID 释放一次。不能以 Decode 结束或最后一条响应代替写回完成。</li>
+<li>不把网络、查表或回执轮询放入计算图。命中后检查剩余 query 长度、总 KV 长度和 Beam 宽度是否命中已捕获的图。从已捕获且能覆盖当前总长度的候选中选择预计总耗时最小的方案，包含可用的本地和冷算方案。无合法图时按严格模式拒绝并报出缺失形状，避免悄悄使用 eager。</li>
+</ol>
+<h3>4.2 传输状态与引用所有权</h3>
+<div class="tw" tabindex="0"><table class="n2">
+<thead>
+<tr>
+<th>状态</th>
+<th>持有与释放条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>查找中</td>
+<td>只持有请求和候选信息。记录截止时间，查找超时可忽略其结果</td>
+</tr>
+<tr>
+<td>已预留</td>
+<td>为整个固定批次核算页数、水位和 token 预算。按固定顺序申请，任一成员失败就撤销整批尚未发起 I/O 的预留，避免相互等待</td>
+</tr>
+<tr>
+<td>加载中</td>
+<td>目标页由本次 GET 独占写入。取消可以停止采纳结果，仍需等待传输排空才能复用这些页</td>
+</tr>
+<tr>
+<td>可计算</td>
+<td>每层数据已校验且设备可读，所有成员已就绪。一次性提交本批次 Prefill，不能让部分成员提前进入 Decode</td>
+</tr>
+<tr>
+<td>写回中</td>
+<td>Prefill 产生的完整页由独立 PUT 作业持有。记录生产事件，等待异步复制完成，按作业标识解除一次引用</td>
+</tr>
+<tr>
+<td>已结束或已隔离</td>
+<td>正常结束时引用归还。设备仍可能发生写入时隔离相关页并报告，禁止把它们分给新请求</td>
+</tr>
+</tbody>
+</table></div>
+<p>若某个成员 GET 失败，先停止该计划并确认相关写入结束。能在既有完整预算内重算时只退回该成员的本地边界，其他成功成员保持就绪。若无法满足预算，排空在途任务并释放本次整批预留，重新准入，静态超限则明确拒绝。任何成员都不能持有部分资源无限等待。</p>
+</section><section id="s05"><h2><span class="no">05</span>页数、容量与时延模型<a aria-label="链接至本节" class="anchor" href="#s05">#</a></h2>
+<h3>5.1 先算可用前缀，再算要分配多少页</h3>
+<p>单 KV 组、普通前缀模式下，P 为输入 token 数，O 为输出 token 数，b 为每页 token 数，N 为批次大小。L 为本地可安全采纳的整页前缀，R 为共享池自首个 token 起连续覆盖的整页前缀。二者都要限制到上限 U，H 是最终选定的有效前缀长度。显式用户快照另受获准历史边界和版本发布规则限制。</p>
+<pre><code class="language-text">跳过上限 U       = floor((P − 1) / b) × b
+首版候选上限      = max(L, R)                      （0 ≤ L, R ≤ U）
+加载页数          = max(0, H − L) / b
+实际 Prefill      = P − H
+原生页池总页      = ceil((P + O − 1) / b)
+原生页池新增页    = 总页 − min(L, H) / b          （单请求，无其他持有页）
+</code></pre>
+<p>为得到首步 logits，完整命中也要保留计算。P 正好页对齐时通常重算末页。写入上限与读取上限不同，允许在 Prefill 完成后保存完整的最后一页，以供更长的后续请求复用。<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/blob/75fbba86017e3ba37c6c3e10f6bd7cc46ca5d614/docs/design/feature/async_scheduling.md#L47-L57">GR 首次预留</a> 含 O−1 个 Decode 输入位置。这里的页数不含 Beam 私有后缀、图工作区、网络暂存及权重。批次内已共享页去重，另计水位和在途页。</p>
+<p><strong>首版与扩展的区别</strong>　原生连续前缀查询可保守地从头检查整个共享前缀。本地已有第 1–32 页、共享池只有第 33–79 页时，首版允许判为外部未命中。后续可在验证完整哈希链的前提下，从 L 之后逐页查询并联合覆盖。遇到第一张所有来源都缺失的页就截断，禁止跳过缺口。版本快照须整份发布后才能复用。</p>
+<h3>5.2 选择总耗时最短的可行方案</h3>
+<p>先过滤非法的图形状、页预算、隔离域和超时风险。对每个合法候选 H 估计关键路径，使用有约束、无约束各自的实测时间。把只用本地 KV 和冷算也放入候选，未测量的远端路径先通过小流量试验校准。</p>
+<pre><code class="language-text">预计 E2E(H) = 排队 + 未覆盖的查询与传输 + 布局转换与设备同步
+             + Prefill(P−H, P, N, 图形状) + Decode + 输出处理
+净收益(H)   = 本地方案 E2E − 候选方案 E2E(H) − 安全余量
+</code></pre>
+<ul>
+<li><strong>路由前</strong>比较实例排队和数据距离。持有本地 KV 的实例若要多排队 50 ms，换一台只多花 25 ms 加载，其他条件相同就选后者。位置提示需要在执行前再核实。</li>
+<li><strong>路由后</strong>选净收益最大的合法边界。假设本卡 32 页、同机再补 24 页、跨机再补 23 页。若复用 56 页可节省 40 ms，而复用 79 页只节省 15 ms，应选 56 页并重算 3,072 个 token。此例仅说明策略，混合来源需在并发阶段验证。</li>
+<li><strong>写回与复制</strong>在预期重复访问可节省的时间覆盖复制成本时启动。计入额外驻留对其他请求的影响、后台 PUT 对带宽的争用。异步重叠的时间只按关键路径计算一次。</li>
+</ul>
+<h3>5.3 Qwen3-30B-A3B 演算</h3><div class="calc" id="calc" aria-label="共享 KV 传输估算"><div class="calcTop"><b>共享 KV 传输估算</b><button type="button" id="reset">恢复示例</button></div>
+<div class="ctrls"><div><label for="localpages">本卡可复用页数 <output id="lv" for="localpages">32 页</output></label><input id="localpages" type="range" min="0" max="79" step="1" value="32"></div><div><label for="bw">有效载荷带宽 <output id="bv" for="bw">25 GB/s</output></label><input id="bw" type="range" min="1" max="150" step="1" value="25"></div></div>
+<div class="result" aria-live="polite"><div><span>共享池需加载</span><b id="pages">47</b><em>页</em></div><div><span>传输净载荷</span><b id="mb">564</b><em>MiB</em></div><div><span>纯传输时间</span><b id="ms">23.66</b><em>ms</em></div></div>
+<div class="bars" aria-hidden="true"><i id="barl" style="flex:32"></i><i id="barr" style="flex:47"></i><i style="flex:1"></i></div><div class="legend"><span id="ll">本卡 4,096</span><span id="rr">共享池 6,016</span><span>待计算 128 token</span></div>
+<p>假设历史 79 页均可恢复，整图支持末尾 128 token，每页 12 MiB。估算不含查找、排队、同步及计算开销。拖动滑块只改变此处演算，不修改下方固定对照表。</p></div>
+<p>以下是<strong>容量与传输时间估算，尚无实测收益</strong>。按<a rel="noopener noreferrer" target="_blank" href="https://huggingface.co/Qwen/Qwen3-30B-A3B/blob/main/config.json">模型公开配置</a>的 48 层、4 个 KV 头、头维 128，假设单 rank、K/V 都用 BF16、无压缩与额外填充。每个 token 的 KV 为 2 × 48 × 4 × 128 × 2 = 98,304 字节，即 96 KiB。每页 128 token 时为 12 MiB。最终以实际设备布局和计数器为准。</p>
+<p>例子使用输入 10,240、固定 Beam 128、输出 3 个 token、batch 1。设两次请求共同历史为 10,112 个 token，余下 128 个不同。若图支持该形状，所有路径的原生 KV 页池覆盖范围均为 81 页，包含两步 Decode 输入位置。</p>
+<div class="tw" tabindex="0"><table class="n7">
+<thead>
+<tr>
+<th>场景</th>
+<th style="text-align:right">本卡已命中</th>
+<th style="text-align:right">共享池 GET</th>
+<th style="text-align:right">逻辑净载荷</th>
+<th style="text-align:right">新增页</th>
+<th style="text-align:right">Prefill token</th>
+<th style="text-align:right">传输估算¹</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>冷算</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0 页</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">81</td>
+<td style="text-align:right">10,240</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>本地直接命中</td>
+<td style="text-align:right">10,112</td>
+<td style="text-align:right">0 页</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">2</td>
+<td style="text-align:right">128</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>B 首次访问，全部历史在远端</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">79 页</td>
+<td style="text-align:right">948 MiB</td>
+<td style="text-align:right">81</td>
+<td style="text-align:right">128</td>
+<td style="text-align:right">39.76 ms</td>
+</tr>
+<tr>
+<td>本地已有 4,096，远端补足</td>
+<td style="text-align:right">4,096</td>
+<td style="text-align:right">47 页</td>
+<td style="text-align:right">564 MiB</td>
+<td style="text-align:right">49</td>
+<td style="text-align:right">128</td>
+<td style="text-align:right">23.66 ms</td>
+</tr>
+</tbody>
+</table></div>
+<p>上表按通用前缀模式、单页传输粒度计算。一次完整历史命中可少算 <strong>98.75% 的输入 token</strong>，仍需处理历史注意力、调度、搬运和 Decode。不能据此推算端到端加速比例。25 GB/s 仅用于演算，未测得 950DT 实际有效带宽。</p>
+<p>¹ 假设有效载荷带宽为 25 GB/s，按 1 MiB = 2²⁰ 字节、1 GB = 10⁹ 字节换算。若 100 ms 为参考 E2E 预算，串行传输 39.76 ms 后，余下计算、查表、排队和同步合计约有 60.24 ms。该预算用于设计取舍，尚未设定为上线标准。</p>
+<div class="tw" tabindex="0"><table class="n3">
+<thead>
+<tr>
+<th>可用搬运时间</th>
+<th style="text-align:right">恢复 948 MiB 的最低有效带宽</th>
+<th style="text-align:right">恢复 564 MiB 的最低有效带宽</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>10 ms</td>
+<td style="text-align:right">99.41 GB/s</td>
+<td style="text-align:right">59.14 GB/s</td>
+</tr>
+<tr>
+<td>20 ms</td>
+<td style="text-align:right">49.70 GB/s</td>
+<td style="text-align:right">29.57 GB/s</td>
+</tr>
+<tr>
+<td>40 ms</td>
+<td style="text-align:right">24.85 GB/s</td>
+<td style="text-align:right">14.78 GB/s</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>容量规划</strong>　按每份 948 MiB、单副本、历史间无共享的简化模型，16 GiB 可容纳 17 份，256 GiB 可容纳 276 份，1 TiB 可容纳 1,106 份。上线按实际可用于 KV 的净容量计算，先扣除元数据、水位、碎片和在途缓冲，再按真实前缀重合度与副本数校正。</p>
+<p>应先测真实传输带宽和尾延迟，再决定是否增加请求亲和路由、分块预取或层间重叠。图回放不能假定每层都会重新执行 Python 回调，可参考 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/625">RFC #625</a>。</p>
+</section><section id="s06"><h2><span class="no">06</span>用户历史与版本一致性<a aria-label="链接至本节" class="anchor" href="#s06">#</a></h2>
+<p><strong>普通前缀键</strong>　使用 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/distributed/kv_transfer/kv_connector/v1/mooncake_store/layout.py#L33-L103">vLLM 的 PoolKey</a> 和链式块哈希。部署时统一哈希算法、初始种子和序列化方式，用受信任的隔离域与缓存命名空间区分租户、权重版本、位置与掩码语义、适配器、KV dtype、布局、页大小、层范围和 rank。先做跨进程相同输入同键、不同隔离域不同键的测试。</p>
+<p><strong>用户版本键</strong>　用隔离域、namespace、cache_salt、用户标识和 history_version 找到版本，再检查输入历史长度和摘要。同版本内容变化应明确报错。仅处理经过授权的完整历史页，不包含候选后缀。历史与候选之间存在反向依赖的注意力模式默认不参与复用。</p>
+<p><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1074">社区 RFC #1074</a> 已有三份配套 PR，查看时均未合入。依赖顺序是 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1128">#1128 存储与 Ascend 搬运</a> → <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1129">#1129 快照生命周期</a> → <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1084">#1084 V1 接入</a>。建议复用可兼容的部分。以下观察基于 #1084 的集成分支快照，与当前 GR 主干分开评估。</p>
+<div class="tw" tabindex="0"><table class="n2">
+<thead>
+<tr>
+<th>具体缺口</th>
+<th>跨实例改法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a rel="noopener noreferrer" target="_blank" href="https://github.com/zhiweiyi11/vllm-gr/blob/f81fed8e98278a394ccc12c485d8fa59bc00bd4d/vllm_gr/v1/distributed/kv_transfer/user_store/store.py#L50-L108">SnapshotCatalog</a> 把 manifest、历史绑定和 epoch 放在本地字典，<a rel="noopener noreferrer" target="_blank" href="https://github.com/zhiweiyi11/vllm-gr/blob/f81fed8e98278a394ccc12c485d8fa59bc00bd4d/vllm_gr/v1/distributed/kv_transfer/user_store/scheduler.py#L118-L139">调度器</a> 先查这份目录</td>
+<td>抽象目录接口。首版共享目录用支持原子条件更新的元数据服务，例如 etcd，仅保存小型清单、发布代次和租约。普通 APC 路径无需它</td>
+</tr>
+<tr>
+<td><a rel="noopener noreferrer" target="_blank" href="https://github.com/zhiweiyi11/vllm-gr/blob/f81fed8e98278a394ccc12c485d8fa59bc00bd4d/vllm_gr/v1/distributed/kv_transfer/user_store/backends/mooncake_store.py#L192-L251">MooncakeSnapshotStore</a> 用写入进程的 <code>_readable_sizes</code> 和 <code>_objects</code> 验证读取</td>
+<td>读者从受信任的已发布 manifest 得到 generation、对象顺序、尺寸和校验值，核对租约、布局、访问域及注册范围。保留校验，取消对本进程写入记录的依赖</td>
+</tr>
+<tr>
+<td><a rel="noopener noreferrer" target="_blank" href="https://github.com/zhiweiyi11/vllm-gr/blob/f81fed8e98278a394ccc12c485d8fa59bc00bd4d/vllm_gr/v1/distributed/kv_transfer/user_store/backends/mooncake_store.py#L374-L403">关闭路径</a> 会清理本进程追踪的对象</td>
+<td>已发布对象转交共享目录管理。写方退出仅清理未发布对象及本地注册资源。集中回收过期且无读租约的代次</td>
+</tr>
+<tr>
+<td><a rel="noopener noreferrer" target="_blank" href="https://github.com/zhiweiyi11/vllm-gr/blob/f81fed8e98278a394ccc12c485d8fa59bc00bd4d/vllm_gr/v1/distributed/kv_transfer/user_store/protocol.py#L15-L74">快照字段</a> 已含身份、版本、布局和代次</td>
+<td>增加跨实例兼容标识、租户边界、过期时间和发布版本。不要将远端实例的物理页号写进共享目录</td>
+</tr>
+</tbody>
+</table></div>
+<h3>6.1 发布、恢复与撤销</h3>
+<ol>
+<li>写者取得当前 epoch，使用新的 generation 写不可变对象。所有对象成功、会话成功结束、epoch 仍相同后，才原子发布清单。完成回执只表示可以处理任务收尾，不能单凭它断言所有数据都已写入。</li>
+<li>读者取得清单和读租约，校验元信息，把整份获准的历史页读入本地。采纳前再检查代次与有效性。任一必需对象缺失即回到完整输入重算，不能把部分成功标为该版本已恢复。</li>
+<li>精确失效先递增 epoch 并撤销清单，同时拒绝旧写入。跨实例的本地历史命中也必须验证有效代次，首版建议强一致检查，目录不可用时绕过快照。待旧读者排空后回收对象。普通 APC 的权重切换与按用户精确撤销分别测试。</li>
+</ol>
+<h3>6.2 独立验收</h3>
+<p>在共享目录中用不同的写、读、撤销实例验证同一版本。覆盖同时写同版本、同版本内容冲突、写入半途重启、失效与读写并发、租约到期和旧回执迟到。若访问已经撤销，拒绝该访问。只有输入仍获授权且完整时，才可绕过缓存重算。普通 APC 和显式快照应使用相互隔离的键空间、权限和统计。</p>
+</section><section id="s07"><h2><span class="no">07</span>故障回退与资源保护<a aria-label="链接至本节" class="anchor" href="#s07">#</a></h2>
+<div class="tw" tabindex="0"><table class="n2">
+<thead>
+<tr>
+<th>情况</th>
+<th>处置</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>未命中、查询超时、传输收益不足</td>
+<td>沿用本地命中长度，计算剩余部分。连续超时暂时旁路远端，限制额外尾延迟</td>
+</tr>
+<tr>
+<td>GET 时被逐出、短读、某层丢失、传输校验失败</td>
+<td>整个外部加载计划作废。确认设备写入停止后丢弃目标页，从经验证的本地边界重新做预算和准入。一次请求最多回退一次，不循环查询</td>
+</tr>
+<tr>
+<td>回退后超出图、批次 token 或页池容量</td>
+<td>先排空在途 I/O，释放本批预留后重新排队。静态超限走原有明确报错，不能拆分已经开始的 Beam 批次</td>
+</tr>
+<tr>
+<td>取消、请求 ID 复用、旧回执迟到</td>
+<td>请求代次与传输操作 ID 双重校验。旧回执只清理原任务资源。DMA 是否结束不明确时隔离页，确认排空后再释放，无法证明安全时停止该 Worker 继续复用</td>
+</tr>
+<tr>
+<td>PUT 部分失败或队列已满</td>
+<td>跳过或放弃该次写回，保留当前有效推理结果。版本快照整份不发布。后台清理孤儿对象</td>
+</tr>
+<tr>
+<td>模型滚动更新、缓存重置</td>
+<td>切换命名空间代次，旧写入不可见。先排空旧任务，再解除注册和回收旧页</td>
+</tr>
+</tbody>
+</table></div>
+<p>vLLM 0.36.0 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/config/kv_transfer.py#L117-L121">默认加载失败策略</a> 为 <code>fail</code>。验证安全重算路径后再显式选用 <code>recompute</code>。凭据、原始用户历史以及可逆的用户标识不进入共享对象名和日志。</p>
+<p><strong>流量保护</strong>　限制每实例在途 GET 字节数、PUT 持页数和后台预热并发。内存或带宽紧张时依次暂停预热与复制、跳过新写回、缩短查询等待，最后旁路共享池。记录原因并保留本地推理。权限或版本冲突、无法确认 DMA 安全等情况按上表单独处理。</p>
+<p><strong>回滚步骤</strong>　停止生成新计划，排空或隔离旧读写，核对引用计数及遗留页，再停用连接器并解除内存注册。恢复原有本地配置，复测冷算和本卡命中。不得为回滚一个实例而重置全局共享池。</p>
+</section><section id="s08"><h2><span class="no">08</span>实施路线与交付物<a aria-label="链接至本节" class="anchor" href="#s08">#</a></h2>
+<p><strong>第一轮完成第 1、2 阶段。</strong> 用一台主机分别验证数据搬运与跨实例复用。第 3 阶段单独验证跨物理节点的能力。每阶段先验证正确性，再判断性能是否值得继续投入。</p><div class="road"><div><span>01 · 首轮</span>单卡往返</div><div><span>02 · 首轮</span>同机共享</div><div><span>03</span>跨机访问</div><div><span>04</span>并发与放置</div><div><span>05</span>可选冷层</div></div>
+<div class="tw" tabindex="0"><table class="n3">
+<thead>
+<tr>
+<th>阶段</th>
+<th>交付物</th>
+<th>通过条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1　单卡往返</td>
+<td>建立 L1 冷热基线。用真实设备和同机 DRAM 完成逐层 K/V 页写入与读回。并行开发调度假后端和故障用例</td>
+<td>连续、乱序、非连续页逐字节一致，保护页不变。给出不同载荷和 NUMA 位置的读写时间。假后端只验状态机</td>
+</tr>
+<tr>
+<td>2　同机双实例</td>
+<td>接入独立 Store 和真实 V1 适配，补齐整批预留、纯传输调度、图外同步、完成回执与回收</td>
+<td>甲写、乙冷读、乙二次本卡命中。甲退出后，新的空缓存实例仍可读。断开共享池可安全重算</td>
+</tr>
+<tr>
+<td>3　跨机内存</td>
+<td>双主机部署，分别强制本地空缓存和远端唯一副本，核对真实主机、端点、字节数及链路</td>
+<td>比较跨机 GET、路由到热实例和重算。不能以同机双卡结果替代。验证故障超时与跨机隔离</td>
+</tr>
+<tr>
+<td>4　并发与放置</td>
+<td>批次 1 扩至 4，支持混合命中、请求亲和、跨来源补页、限流及热点复制</td>
+<td>不拆批、不泄漏，复制后能证明访问从跨机转为同机。对照吞吐、p99、回退率和占页峰值</td>
+</tr>
+<tr>
+<td>5　可选冷层</td>
+<td>在热点路径已稳定且容量受限时，再接入 SSD、后台预取和淘汰</td>
+<td>只留磁盘副本时，验证预热、前台旁路和受限等待。没有净收益则保持关闭</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>独立工作项</strong>　用户版本目录可在第 1 阶段同时设计，待存储适配和发布协议稳定后实施。接入显式用户业务前必须通过第 6 节的跨实例失效测试。它不依赖 SSD，也不阻塞普通前缀缓存的首轮交付。</p>
+</section><section id="s09"><h2><span class="no">09</span>验证矩阵与上线判据<a aria-label="链接至本节" class="anchor" href="#s09">#</a></h2>
+<h3>9.1 证明命中来源和正确性</h3>
+<div class="tw" tabindex="0"><table class="n3">
+<thead>
+<tr>
+<th>用例</th>
+<th>构造方法</th>
+<th>判据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>冷算与 L1</td>
+<td>空缓存首访、同实例再次请求、关闭共享池对照</td>
+<td>冷算执行完整输入，本卡命中没有多余 GET</td>
+</tr>
+<tr>
+<td>L2 与 L3</td>
+<td>写入后启动空缓存读者。同机只允许同机副本，跨机只允许另一主机的副本</td>
+<td>记录本卡命中、真实副本位置、GET 字节、query 长度。核对 A 退出后的新读者</td>
+</tr>
+<tr>
+<td>部分命中</td>
+<td>先在本卡构造 32 页，池中有连续 79 页，再测中间缺页、首 token 改变和不一致的权重版本</td>
+<td>全覆盖时仅补 47 页。遇到缺口截断，模型或隔离域变化不能复用旧页</td>
+</tr>
+<tr>
+<td>边界与整图</td>
+<td>输入 127、128、129、整页全命中、图形状缺失、两种约束模式，混批增加延迟及失败成员</td>
+<td>合法图按预期回放，eager 次数为 0。无合法图时按约定拒绝，整批成员一致</td>
+</tr>
+<tr>
+<td>传输与推理</td>
+<td>分别比较写出与读回的原始 K/V，以及相同完整输入下的冷算、本地和共享命中输出</td>
+<td>相同布局的传输逐字节一致。推理比较有序 Beam、token、分数、约束合法性及适用的 Recall@K。数值阈值沿用获准的模型精度口径</td>
+</tr>
+<tr>
+<td>故障注入</td>
+<td>短读、逐出、掉线、取消、重复回执、无后续请求、权重切换、旧版本及并发失效</td>
+<td>不读半写页面，不重复释放，无旧版本复活。扣除预期驻留与已报告的隔离页后，无未解释的占页或引用</td>
+</tr>
+</tbody>
+</table></div>
+<h3>9.2 性能实验</h3>
+<ul>
+<li><strong>A 组</strong>只用本卡 HBM，关闭共享池。<strong>B 组</strong>在同样的本地策略上启用共享池。采用 A → B → B → A 顺序，建议每段预热 10 次、正式测 500 次请求，性能计时关闭 profiling。</li>
+<li>两种约束模式分开测。每段重建预定的初始状态，使用同一输入序列、设备、图配置和并发。预热使用不同前缀，测量使用轮换前缀或显式清理测试实例的本地页，逐请求核对命中来源。</li>
+<li>冷算、启用后 miss、本卡 hit、纯同机、纯跨机、部分本卡补齐和真实混合流量分别统计。故障、超时和重算都计入总体。纯命中子集另列，不能筛掉慢请求后报告总体收益。</li>
+<li>分别报告 E2E 的 mean、p50、p99，吞吐、可测时的首 token 时间、每层级新增命中 token 数、实际传输字节、排队、查找、GET、同步、PUT、空闲页、在途峰值、回退率及原因。不记录原始输入、UID 或凭据。</li>
+</ul>
+<h3>9.3 放量与停止条件</h3>
+<p>先冻结目标流量分布、精度容差、miss 与本地 hit 的 p99 开销上限和额外内存预算。当前没有约定具体数值，首轮测量需给出基线和建议值。验收要求精度通过、命中路径真实可追溯、混合流量 E2E 有稳定净收益且尾延迟和资源开销满足预算。任何跨用户误命中、失效绕过、图模式降级或在途页被提前复用都应停止放量。</p>
+</section><section id="s10"><h2><span class="no">10</span>源码基线与相关设计<a aria-label="链接至本节" class="anchor" href="#s10">#</a></h2>
+<ul>
+<li><code>~/vllm-gr</code> 的 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/tree/75fbba86017e3ba37c6c3e10f6bd7cc46ca5d614">main 快照 75fbba86</a>，<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/blob/75fbba86017e3ba37c6c3e10f6bd7cc46ca5d614/vllm_gr/v1/core/sched/gr_scheduler.py#L512-L530">GR 本地前缀边界</a> 和 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/blob/75fbba86017e3ba37c6c3e10f6bd7cc46ca5d614/vllm_gr/platforms/npu/gr/user_kv.py#L19-L43">NPU 用户历史图约束</a>。</li>
+<li><code>~/vllm</code> 的 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm/tree/9b304c1f7c41b7ce21cdb9567279b7c9a3b1b5e3/vllm/distributed/kv_transfer/kv_connector/v1/mooncake_store">main 快照 9b304c1f</a> 用于理解架构。<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm/tree/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/distributed/kv_transfer/kv_connector/v1/mooncake_store">vLLM 0.36.0 快照 770a0d5e</a> 用于确定实际适配接口，包括 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/distributed/kv_transfer/kv_connector/v1/mooncake_store/connector.py#L252-L295">V1 连接器</a> 和 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/distributed/kv_transfer/kv_connector/v1/mooncake_store/store_service.py#L26-L55">StoreService</a>。</li>
+<li><code>~/Mooncake</code> 快照 <a rel="noopener noreferrer" target="_blank" href="https://github.com/kvcache-ai/Mooncake/tree/05c1af6cc055b6b54f4eb50c59ccd9caa0703bfe">05c1af6c</a>。重点核对 <code>mooncake-integration/store/store_py.cpp</code> 的批量接口、<code>mooncake-store/src/real_client.cpp</code> 的数据传输与 <code>mooncake-store/src/master_service.cpp</code> 的对象元数据管理。源码具有接口不等于当前安装包已支持目标设备与协议。</li>
+<li>相关设计有 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/520">#520 用户级 KV</a>、<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/926">#926 共享内存池</a>、<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1074">#1074 版本快照</a>、<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/678">#678 放置与负载均衡</a>。本文仅借鉴设计，未将社区实验数据当作本方案结果。</li>
+</ul>
+
+</section></article><footer class="end"><span>vLLM-GR · 分布式 KV Cache</span><a href="#top">返回顶部 ↑</a></footer></main></div><script>(()=>{const el=id=>document.getElementById(id),v=(id,x)=>el(id).textContent=x;function display(){const p=+el('localpages').value,g=+el('bw').value,r=79-p;v('lv',p+' 页');v('bv',g+' GB/s');v('pages',r);v('mb',12*r);v('ms',(r*12*1048576/(g*1e6)).toFixed(2));v('ll','本卡 '+(p*128).toLocaleString('en-US'));v('rr','共享池 '+(r*128).toLocaleString('en-US'));el('barl').style.flex=String(p);el('barr').style.flex=String(r)}
+for(const k of ['localpages','bw'])el(k).addEventListener('input',display);el('reset').onclick=()=>{el('localpages').value=32;el('bw').value=25;display()};display();
+el('sections').onchange=e=>{if(e.target.value)location.hash=e.target.value};
+const sections=Array.from(document.querySelectorAll('main section')),links=Array.from(document.querySelectorAll('nav a'));let active=-1;
+function spy(){const room=document.documentElement.scrollHeight-innerHeight;el('progress').style.width=Math.max(0,Math.min(100,100*scrollY/Math.max(1,room)))+'%';let now=0;for(let i=0;i<sections.length;i++){if(sections[i].getBoundingClientRect().top<innerHeight*.28)now=i}if(scrollY>=room-4)now=sections.length-1;if(active!==now){links.forEach((a,i)=>a.setAttribute('aria-current',i===now?'true':'false'));el('sections').value=sections[now].id;active=now}}
+window.addEventListener('scroll',spy,{passive:true});window.addEventListener('resize',spy);spy();el('print').onclick=()=>window.print()})();</script></body></html>
