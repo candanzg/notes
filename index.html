@@ -73,8 +73,6 @@ kbd{font:13px/21px ui-monospace,monospace;width:22px;border:1px solid var(--line
 #clear:hover{color:var(--accent)}
 .directory{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:start}
 .group{background:var(--paper);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);scroll-margin-top:16px;overflow:hidden;--main:var(--accent);--tag:var(--soft)}
-#analysis{--main:var(--blue);--tag:var(--sky)}
-#benchmarks{--main:var(--orange);--tag:var(--sand)}
 .group h3{margin:0 21px;gap:12px;min-height:73px;border-bottom:1px solid var(--line);font-size:18px;line-height:1.3;font-weight:680}
 .group h3 .i{box-sizing:content-box;padding:8px;width:21px;height:21px;color:var(--main);background:var(--tag);border-radius:10px}
 .group h3 small{margin-left:auto;font-size:13px;font-weight:500;color:var(--sub)}
@@ -210,12 +208,11 @@ footer .i{width:15px;height:15px;transform:rotate(-90deg)}
 <section class="hero" aria-labelledby="feature">
   <img class="chip" src="assets/inference-chip.svg" width="660" height="330" alt="">
   <div class="hero-copy">
-    <div class="kicker"><strong>vLLM-GR</strong> Ascend 950DT</div>
-    <h1 id="feature">Qwen3-30B-A3B</h1>
-    <p>生成式推荐推理优化专题，涵盖<span>多卡实测、</span><span>算子分析与分布式 KV Cache</span>。</p>
+    <div class="kicker"><strong>vLLM-GR</strong> Ascend 950DT / H20</div>
+    <h1 id="feature">推理性能笔记</h1>
+    <p>从生成式推荐的端到端时延，到算子优化与分布式 KV Cache。</p>
     <div class="actions">
-      <a class="call primary" href="vllm-gr/qwen3-30b-a3b/index.html">进入专题 <svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-      <a class="call secondary" href="vllm-gr/qwen3-30b-a3b/profile.html"><svg class="i" aria-hidden="true"><use href="#i-sheet"/></svg> 查看完整报告</a>
+      <a class="call primary" href="#directory">浏览专题 <svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a>
     </div>
   </div>
 </section>
@@ -229,15 +226,19 @@ footer .i{width:15px;height:15px;transform:rotate(-90deg)}
     </div>
   </div>
   <nav id="quick" class="quick" aria-label="跳到分类">
-    <a href="#distributed-kvc">分布式 KV Cache</a>
+    <a href="#qwen3">Qwen3</a>
+    <a href="#distributed-kvc">分布式缓存</a>
     <a href="#h20">框架对比</a>
     <a href="#tools">工具</a>
-    <a href="#design">优化方案</a>
-    <a href="#analysis">性能分析</a>
-    <a href="#benchmarks">基准测试</a>
   </nav>
   <p id="matches" role="status" hidden></p>
   <div class="directory" id="entries">
+    <section class="group guide" id="qwen3" aria-labelledby="title-qwen3">
+      <h3 id="title-qwen3"><svg class="i" aria-hidden="true"><use href="#i-pulse"/></svg><span>Qwen3-30B-A3B</span><small>1 项</small></h3>
+      <ul>
+        <li data-tags="vLLM-GR Qwen3 30B A3B 950DT Ascend NPU Attention MoE GMM SwiGLU 约束搜索 生成式推荐 单卡 四卡 多卡 算子 优化方案 缓存 前缀 KVC KV Cache Beam Search Prefill Decode 100ms ABBA Profiling 1360 显存"><a href="vllm-gr/qwen3-30b-a3b/"><span><b>推理性能与优化专题</b><em>单卡与四卡基准测试、性能分析、优化方案和复测结果</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+      </ul>
+    </section>
     <section class="group guide" id="distributed-kvc" aria-labelledby="title-distributed-kvc">
       <h3 id="title-distributed-kvc"><svg class="i" aria-hidden="true"><use href="#i-layers"/></svg><span>分布式 KV Cache</span><small>2 项</small></h3>
       <ul>
@@ -264,36 +265,6 @@ footer .i{width:15px;height:15px;transform:rotate(-90deg)}
       <time class="cr-date"></time>
       <span class="cr-source">codex-resets.com <svg class="i" aria-hidden="true"><use href="#i-external"/></svg></span>
     </a>
-    <section class="group" id="design" aria-labelledby="title-design">
-      <h3 id="title-design"><svg class="i" aria-hidden="true"><use href="#i-layers"/></svg><span>优化方案</span><small>5 项</small></h3>
-      <ul>
-        <li data-tags="KVC prefix cache 分布式缓存 缓存命中 复用 KVCache"><a href="vllm-gr/qwen3-30b-a3b/proposals.html#distributed-kvc"><span><b>Qwen3 缓存优化</b><em>跨实例复用用户历史与四卡回填</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
-        <li data-tags="并行策略 HCCL KV 通信 多卡 分布式"><a href="vllm-gr/qwen3-30b-a3b/parallel.html"><span><b>四卡并行切分</b><em>Prefill 分页，Decode 分配 Beam</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
-        <li data-tags="W13 SwiGLU Attention GMM MoE QKV 预填充"><a href="vllm-gr/qwen3-30b-a3b/prefill.html"><span><b>Prefill 与算子融合</b><em>跟踪 48 层注意力和专家矩阵乘</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
-        <li data-tags="性能调优 方案 GMM W13 SwiGLU 实验 算子融合"><a href="vllm-gr/qwen3-30b-a3b/proposals.html#A"><span><b>算子与运行时优化</b><em>Attention、MoE 与图执行实验</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
-        <li data-tags="github 英文 提案 技术方案 分布式 KVC KV Cache 缓存命中"><a href="vllm-gr/qwen3-30b-a3b/rfc-1360.html"><span><b>RFC #1360</b><em>Qwen3 推理优化设计与验证结果</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
-      </ul>
-    </section>
-    <section class="group" id="analysis" aria-labelledby="title-analysis">
-      <h3 id="title-analysis"><svg class="i" aria-hidden="true"><use href="#i-pulse"/></svg><span>性能分析</span><small>5 项</small></h3>
-      <ul>
-        <li data-tags="完整报告 KVC 命中率 模拟 100ms Prefill Decode Profiling 分布式 KV Cache"><a href="vllm-gr/qwen3-30b-a3b/profile.html"><span><b>分析与优化方案</b><em>10 页报告，含分布式 KVC 时延估算</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
-        <li data-tags="AIC AIV GMM MAC 计算周期 Profiling"><a href="vllm-gr/qwen3-30b-a3b/operator-analysis.html"><span><b>Attention 与 MoE 算子对照</b><em>逐层查看计算、访存与流水线占比</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
-        <li data-tags="Profiling kernel AIC AIV 算子浏览器"><a href="vllm-gr/qwen3-30b-a3b/operators.html"><span><b>交互式算子明细</b><em>按请求、阶段和层筛选 58,200 条记录</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
-        <li data-tags="约束解码 Beam Search 有约束 无约束"><a href="vllm-gr/qwen3-30b-a3b/constraints.html"><span><b>约束搜索的耗时分布</b><em>对比候选筛选、投影和两次 Decode</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
-        <li data-tags="宽 Beam OOM 性能分析 24 约束搜索"><a href="vllm-gr/qwen3-30b-a3b/beam-1024.html"><span><b>Beam 1024 显存分析</b><em>对比不同约束下的宽度与显存上限</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
-      </ul>
-    </section>
-    <section class="group" id="benchmarks" aria-labelledby="title-benchmarks">
-      <h3 id="title-benchmarks"><svg class="i" aria-hidden="true"><use href="#i-bars"/></svg><span>基准测试</span><small>5 项</small></h3>
-      <ul>
-        <li data-tags="prefix cache hit miss KV Cache KVC 前缀缓存 4卡 1卡 实测"><a href="vllm-gr/qwen3-30b-a3b/cache.html"><span><b>单卡与四卡缓存对照</b><em>命中与未命中的 8 组均值和 P99</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
-        <li data-tags="实测 3卡 4卡 性能 延迟 对比 CSV E2E"><a href="vllm-gr/qwen3-30b-a3b/abba.html"><span><b>三卡与四卡 ABBA 对照</b><em>每轮 500 次请求，可导出逐条数据</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
-        <li data-tags="BF16 单卡 graph Beam width Batch"><a href="vllm-gr/qwen3-30b-a3b/benchmark.html"><span><b>单卡整图基线</b><em>64 组输入长度、批量与 Beam 组合</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
-        <li data-tags="ABBA 单卡 Prefill 4.417% 性能 收益"><a href="vllm-gr/qwen3-30b-a3b/prefill-abba.html"><span><b>单卡优化验证</b><em>五项改动的端到端对照结果</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
-        <li data-tags="128 256 512 1024 宽度 beam search 案例 OOM"><a href="vllm-gr/qwen3-30b-a3b/wide-beam.html"><span><b>宽 Beam 压测</b><em>192 个场景的时延与显存占用</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
-      </ul>
-    </section>
   </div>
   <div id="empty" role="status" hidden>
     <b>没有找到匹配的笔记</b>
@@ -324,7 +295,7 @@ const groups=Array.from(document.querySelectorAll('.group'),el=>({
   el,
   count:el.querySelector('small'),
   items:Array.from(el.querySelectorAll('li'),li=>({
-    li,terms:tidy([el.querySelector('h3 span').textContent,li.textContent,li.dataset.tags,el.classList.contains('guide')?'':'Qwen3-30B-A3B vllm-gr Ascend 950DT NPU'].join(' '))
+    li,terms:tidy([el.querySelector('h3 span').textContent,li.textContent,li.dataset.tags].join(' '))
   }))
 }));
 function update(){
