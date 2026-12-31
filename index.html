@@ -163,8 +163,8 @@ footer .i{width:15px;height:15px;transform:rotate(-90deg)}
 #h20{--main:var(--accent);--tag:var(--soft)}
 @media(max-width:670px){.quick a{white-space:nowrap}.quick a[href="#tools"]{flex:0.65}}
 </style>
-<link rel="stylesheet" href="assets/codex-reset.css">
-<script defer src="assets/codex-reset.js"></script>
+<link rel="stylesheet" href="assets/codex-reset.css?v=2">
+<script defer src="assets/codex-reset.js?v=2"></script>
 </head>
 <body id="top">
 <svg xmlns="http://www.w3.org/2000/svg" class="icons" width="0" height="0" aria-hidden="true">
@@ -258,13 +258,25 @@ footer .i{width:15px;height:15px;transform:rotate(-90deg)}
         <li data-tags="工程手记 飞书 群聊 代码审查 自动化 工作流 GitHub vllm-gr Lark pull request review Windows 消息识别 去重"><a href="tools/feishu-codex-pr-review.html"><span><b>飞书里 @我，让 Codex 自动检视 PR</b><em>识别群聊中的检视请求，去重并回写结果</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
       </ul>
     </section>
-    <a id="codex-reset" href="https://codex-resets.com/zh-CN" target="_blank" rel="noopener noreferrer"
-       title="在新标签页打开 Codex Resets 中文站">
-      <span class="cr-label">最近一次 CODEX 额度重置</span>
-      <span class="cr-age">查看记录</span>
-      <time class="cr-date"></time>
-      <span class="cr-source">codex-resets.com <svg class="i" aria-hidden="true"><use href="#i-external"/></svg></span>
-    </a>
+    <aside id="codex-updates" aria-label="Codex 额度重置">
+      <a class="cr-card" id="codex-upcoming" href="https://codex-resets.com/zh-CN" target="_blank" rel="noopener noreferrer" hidden>
+        <span class="cr-heading">
+          <svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3v4m8-4v4M3 10h17m0 1V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6"/><circle cx="17" cy="17" r="5"/><path d="M17 14.5V17l1.5 1"/></svg>
+          已安排重置
+          <span class="cr-link">查看公告 <svg class="i" aria-hidden="true"><use href="#i-external"/></svg></span>
+        </span>
+        <strong>Codex 额度即将重置</strong>
+        <span class="cr-deadline">最晚 <time></time> <small>本地时间</small></span>
+        <span class="cr-remaining"></span>
+      </a>
+      <a class="cr-card" id="codex-reset" href="https://codex-resets.com/zh-CN" target="_blank" rel="noopener noreferrer"
+         title="在新标签页打开 Codex Resets 中文站">
+        <span class="cr-label">最近一次 CODEX 额度重置</span>
+        <span class="cr-age">查看记录</span>
+        <time class="cr-date"></time>
+        <span class="cr-source">codex-resets.com <svg class="i" aria-hidden="true"><use href="#i-external"/></svg></span>
+      </a>
+    </aside>
   </div>
   <div id="empty" role="status" hidden>
     <b>没有找到匹配的笔记</b>
@@ -316,7 +328,7 @@ function update(){
   result.textContent=raw&&total?'找到 '+total+' 个入口':'';
   result.hidden=!result.textContent;
   byId('quick').hidden=!!raw;
-  byId('codex-reset').hidden=!!raw;
+  byId('codex-updates').hidden=!!raw;
   byId('empty').hidden=!!total;
   clearButton.hidden=search.value.length===0;
   byId('key').hidden=!clearButton.hidden;
