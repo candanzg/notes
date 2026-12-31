@@ -90,7 +90,23 @@
  .common{border:1px solid var(--edge)}
  .common strong,.common i{color:var(--ink)}
 }
-</style></head><body id="top"><div id="progress"></div><div class="frame"><aside><a class="brand" href="#top"><span aria-hidden="true" class="logo"><i></i><i></i><i></i></span>vLLM-GR</a><div class="kicker">DESIGN REVIEW　/　2026.12</div><nav aria-label="章节导航"><a href="#s01"><span>01</span>决策与范围</a><a href="#s02"><span>02</span>物理分层与放置</a><a href="#s03"><span>03</span>软件分工与接入点</a><a href="#s04"><span>04</span>查询、加载与写回</a><a href="#s05"><span>05</span>页数、容量与时延模型</a><a href="#s06"><span>06</span>用户历史与版本一致性</a><a href="#s07"><span>07</span>故障回退与资源保护</a><a href="#s08"><span>08</span>实施路线与交付物</a><a href="#s09"><span>09</span>验证矩阵与上线判据</a><a href="#s10"><span>10</span>源码基线与相关设计</a></nav><div class="sideActions"><button id="print">打印 / PDF</button><a href="#calc">传输估算</a></div></aside><div class="phone"><a class="brand" href="#top"><span aria-hidden="true" class="logo"><i></i><i></i><i></i></span>vLLM-GR</a><select id="sections" aria-label="跳转到章节"><option value="s01">01　决策与范围</option><option value="s02">02　物理分层与放置</option><option value="s03">03　软件分工与接入点</option><option value="s04">04　查询、加载与写回</option><option value="s05">05　页数、容量与时延模型</option><option value="s06">06　用户历史与版本一致性</option><option value="s07">07　故障回退与资源保护</option><option value="s08">08　实施路线与交付物</option><option value="s09">09　验证矩阵与上线判据</option><option value="s10">10　源码基线与相关设计</option></select></div><main><header class="hero"><div class="meta"><span class="kicker">vLLM-GR　/　2026.12.31</span><span class="draft">双后端 · 逐阶段共同验收</span></div><h1>分布式 KV Cache<br><span>设计与实施方案</span></h1><p><strong>Ascend NPU 和 NVIDIA GPU 共用一套分布式 KV Cache 方案。</strong> 两类实例通过 Mooncake 存取完整的提示词前缀，各自在本机恢复到自己的页表。先验证 950DT 和 H20 上的同类设备共享，默认隔离两种后端的缓存对象。</p><div class="ribbon"><span>Ascend 950DT · NVIDIA H20</span><span>vLLM 0.36.0</span><span>离线 Beam Search</span><b><a href="#requirements">需求对照 ↓</a></b><b><a href="#backends">双后端架构 ↓</a></b><b><a href="phase1/">950DT 实测 →</a></b><b><a href="#h20">H20 实测 ↓</a></b><b><a href="#delivery">实施路线 ↓</a></b><b><a href="#dependencies">合入依赖 ↓</a></b><b><a href="#sources">104 项索引 ↓</a></b><b><a href="https://github.com/vllm-project/vllm-gr/issues/1416">RFC #1416 ↗</a></b></div></header><article class="paper"><section id="s01"><h2><span class="no">01</span>决策与范围<a aria-label="链接至本节" class="anchor" href="#s01">#</a></h2>
+/* Physical rollouts use request-relative locality. */
+.tier-plan{margin:18px 0 24px;padding:0;break-inside:avoid}
+.tier-plan ol{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.tier-plan li{margin:0;padding:16px;border:1px solid #b5d8d1;background:#eff8f5;border-top:4px solid #008b7b;border-radius:10px}
+.tier-plan li:nth-child(2){background:#f0f6fc;border-color:#c9dcf1;border-top-color:#407bb1}
+.tier-plan li:nth-child(3){background:#f7f6f1;border-color:#dedbcf;border-top-color:#927541}
+.tier-plan li::before{display:none}
+.tier-plan small,.tier-plan strong,.tier-plan span{display:block}
+.tier-plan small{font-weight:600;letter-spacing:.06em;font-size:12px;color:#445766}
+.tier-plan strong{font-size:17px;margin:6px 0;line-height:1.55}
+.tier-plan span{font-size:14px;line-height:1.7}
+.tier-plan a{display:inline-block;font-size:13px;font-weight:600;margin-top:12px}
+.tier-plan figcaption{font-size:13px;line-height:1.7;margin-top:9px;color:#486172}
+@media(max-width:850px){.tier-plan ol{grid-template-columns:1fr;gap:8px}.tier-plan li{padding:12px 14px}.tier-plan strong{margin:3px 0}.tier-plan a{margin-top:5px}}
+@media print{.tier-plan ol{grid-template-columns:repeat(3,minmax(0,1fr))}.tier-plan li{padding:8px}.tier-plan a{display:none}}
+
+</style></head><body id="top"><div id="progress"></div><div class="frame"><aside><a class="brand" href="#top"><span aria-hidden="true" class="logo"><i></i><i></i><i></i></span>vLLM-GR</a><div class="kicker">DESIGN REVIEW　/　2026.12</div><nav aria-label="章节导航"><a href="#s01"><span>01</span>决策与范围</a><a href="#s02"><span>02</span>物理分层与放置</a><a href="#s03"><span>03</span>软件分工与接入点</a><a href="#s04"><span>04</span>查询、加载与写回</a><a href="#s05"><span>05</span>页数、容量与时延模型</a><a href="#s06"><span>06</span>用户历史与版本一致性</a><a href="#s07"><span>07</span>故障回退与资源保护</a><a href="#s08"><span>08</span>实施路线与交付物</a><a href="#s09"><span>09</span>验证矩阵与上线判据</a><a href="#s10"><span>10</span>源码基线与相关设计</a></nav><div class="sideActions"><button id="print">打印 / PDF</button><a href="#calc">传输估算</a></div></aside><div class="phone"><a class="brand" href="#top"><span aria-hidden="true" class="logo"><i></i><i></i><i></i></span>vLLM-GR</a><select id="sections" aria-label="跳转到章节"><option value="s01">01　决策与范围</option><option value="s02">02　物理分层与放置</option><option value="s03">03　软件分工与接入点</option><option value="s04">04　查询、加载与写回</option><option value="s05">05　页数、容量与时延模型</option><option value="s06">06　用户历史与版本一致性</option><option value="s07">07　故障回退与资源保护</option><option value="s08">08　实施路线与交付物</option><option value="s09">09　验证矩阵与上线判据</option><option value="s10">10　源码基线与相关设计</option></select></div><main><header class="hero"><div class="meta"><span class="kicker">vLLM-GR　/　2026.12.31</span><span class="draft">双后端 · 逐阶段共同验收</span></div><h1>分布式 KV Cache<br><span>设计与实施方案</span></h1><p><strong>Ascend NPU 和 NVIDIA GPU 共用一套分布式 KV Cache 方案。</strong> 两类实例通过 Mooncake 存取完整的提示词前缀，各自在本机恢复到自己的页表。先验证 950DT 和 H20 上的同类设备共享，默认隔离两种后端的缓存对象。</p><div class="ribbon"><span>Ascend 950DT · NVIDIA H20</span><span>vLLM 0.36.0</span><span>离线 Beam Search</span><b><a href="#requirements">需求对照 ↓</a></b><b><a href="#backends">双后端架构 ↓</a></b><b><a href="phase1/">950DT 实测 →</a></b><b><a href="#h20">H20 实测 ↓</a></b><b><a href="#delivery">实施路线 ↓</a></b><b><a href="#dependencies">合入依赖 ↓</a></b><b><a href="#sources">113 项索引 ↓</a></b><b><a href="https://github.com/vllm-project/vllm-gr/issues/1416">RFC #1416 ↗</a></b></div></header><article class="paper"><section id="s01"><h2><span class="no">01</span>决策与范围<a aria-label="链接至本节" class="anchor" href="#s01">#</a></h2>
 <p>推荐请求可以写成 <code>历史 + C1</code> 和 <code>历史 + C2</code>。两次请求共享一段历史，C 是变化的候选或上下文。只要历史位置的注意力不依赖后续候选，且模型、位置、掩码、输入表示和缓存布局兼容，就能复用这段历史的 KV。每次请求仍独立执行末尾 Prefill、首步选 Beam 和后续 Decode。</p>
 <div class="tw" tabindex="0"><table class="n3">
 <thead>
@@ -128,7 +144,7 @@
 </tr>
 </tbody>
 </table></div>
-<p><strong>验证进度</strong>　<a rel="noopener noreferrer" target="_blank" href="https://candanzg.github.io/notes/vllm-gr/distributed-kvc/phase1/">950DT</a> 完成 38 组单卡搬运测试、1,690 次往返。<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1421">H20</a> 完成 8 项设备测试、20 组搬运测试和 1,200 次计时。两端都已验证页搬运。950DT 的早期 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1425">#1425</a> 同机原型在写端退出后仍能恢复 10,112 个 token，计入写入成本后一次写入、一次读取仍无净收益。H20 双实例推理待验证。</p>
+<p><strong>验证进度</strong>　<a rel="noopener noreferrer" target="_blank" href="https://candanzg.github.io/notes/vllm-gr/distributed-kvc/phase1/">950DT</a> 完成 38 组单卡搬运测试、1,690 次往返。<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1421">H20</a> 完成 8 项设备测试、20 组搬运测试和 1,200 次计时。H20 还通过了 79 页真实 KV 的移序恢复和完整性检查。两端都已验证页搬运。950DT 的早期 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1425">#1425</a> 同机原型在写端退出后仍能恢复 10,112 个 token，计入写入成本后一次写入、一次读取仍无净收益。H20 双实例推理待验证。</p>
 <p><strong>如何推进</strong>　每一阶段都要在 Ascend NPU 和 NVIDIA GPU 上证明相同的业务能力，再进入下一阶段。沿用 vLLM 的页池、哈希、分配及连接器接口。GR 负责用户版本、Beam 整批准入和图执行限制。下述取舍是 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1416">总 RFC #1416</a> 的评审建议，开放中的 PR 仍待合入。</p>
 <h3>1.1 三种需求对应三种机制</h3>
 <div class="tw" tabindex="0"><table class="n3">
@@ -700,6 +716,41 @@
 </tbody>
 </table></div>
 <p>948 MiB 乱序页的恢复有效带宽为 49.08 GB/s。FP16 和 BF16 合计 20 组，1,200 次正式往返。合成页验证了数据、未使用空间和保护页，耗时不含模型、Mooncake 通信和目录查找，不能据此推算推理加速比。</p>
+<h3 id="h20-native">5.5 H20 本卡命中与真实 KV 验证<a aria-label="链接至 H20 本卡命中" class="anchor" href="#h20-native">#</a></h3>
+<p><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1421#h20-3e-native-baseline-and-live-page-check">第一阶段实测记录</a>基于 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1433">#1433</a> 的 <code>e681b0d1</code>。Qwen3-30B-A3B BF16，输入 10,240，批次 1，Beam 128，生成 3 个 token。两种模式各用一台机器上的一张 H20-3e，有约束使用 256 × 8 × 8 合成表。每组先发新提示词，再重复相同输入。预热 5 对，正式测 20 对。同步等待生成结束，启动编译、自动调优和额外搬运检查不计时。</p>
+<div class="tw req-table" tabindex="0" role="region" aria-label="可横向浏览的对照表"><table class="n5">
+<thead>
+<tr>
+<th>搜索</th>
+<th>冷算 mean / p50</th>
+<th>本卡命中 mean / p50</th>
+<th>Top-1 一致</th>
+<th>完整排序一致</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>无约束</td>
+<td>822.29 / 821.96 ms</td>
+<td>96.21 / 95.63 ms</td>
+<td>20/20</td>
+<td>0/20</td>
+</tr>
+<tr>
+<td>有约束</td>
+<td>829.77 / 829.79 ms</td>
+<td>98.51 / 98.59 ms</td>
+<td>20/20</td>
+<td>0/20</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>如何读这组数据</strong>　两条路径都启用了原生前缀缓存。冷算查得 0 个 token，重复输入复用 10,112 个 token。两种模式各观察到 51 次 FULL Prefill 回放，含预热和一次额外探测。每个请求执行两次 Decode 图回放。没有连接 Mooncake，表中的差值只能说明 L1 本卡复用的价值。</p>
+<ul>
+<li><strong>数据完整性</strong>　每种模式另做一次不计时的搬运，将 48 层的 79 个真实页保存到锁页内存，再以逆序物理页号恢复到独立显存。948 MiB 载荷逐位相同，每层两块保护页均未改写，未覆盖模型的在用页。</li>
+<li><strong>精度边界</strong>　冷算与命中的前 128 条结果，按集合计算平均交集分别为 120.20 和 122.05 条。后续用相同查询长度的本卡命中核对共享恢复的有序 ID 与分数，另列完整冷算及业务召回率。仅凭 Top-1 不能通过精度验收。</li>
+<li><strong>环境记录</strong>　两次启动均因 PTX 工具链不兼容跳过<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/blob/e681b0d182f370d503aeaa133a7b0bcbf8a0c6b9/vllm_gr/v1/attention/backends/beam_prefix_calibrate.py#L225-L247">可选前缀校准</a>。保留原生路径，真实命中与图回放已通过运行时记录核对。</li>
+</ul>
 </section><section id="s06"><h2><span class="no">06</span>用户历史与版本一致性<a aria-label="链接至本节" class="anchor" href="#s06">#</a></h2>
 <p><strong>普通前缀键</strong>　使用 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm/blob/770a0d5eab903ce8c34f7fd24334cb190dabae94/vllm/distributed/kv_transfer/kv_connector/v1/mooncake_store/layout.py#L33-L103">vLLM 的 PoolKey</a> 和链式块哈希。部署时统一哈希算法、初始种子和序列化方式，用受信任的隔离域与缓存命名空间区分设备后端、布局版本、租户、权重版本、位置与掩码语义、适配器、KV dtype、布局、页大小、层范围和 rank。先做跨进程相同输入同键、不同隔离域不同键的测试。</p>
 <p><strong>用户版本键</strong>　用隔离域、namespace、cache_salt、用户标识和 history_version 找到版本，再检查输入历史长度和摘要。同版本内容变化应明确报错。仅处理经过授权的完整历史页，不包含候选后缀。历史与候选之间存在反向依赖的注意力模式默认不参与复用。</p>
@@ -772,6 +823,8 @@
 </table></div>
 <p><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1128">#1128</a> 的直接存取需要明确信任边界。长度一致无法识别等长替换，完整性无法验证时保留受检的中转路径。结合 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/942#issuecomment-7236522000">#942 的失败案例</a> 和 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/944">#944</a>，整批准入要看实时空闲页、共享引用去重和水位，区分永久容量不足和暂时压力。</p>
 <p><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/198">#198</a> 提到的非整页复用须显式保存有效长度并使用写时复制。验证 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/570">#570</a> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1169">#1169</a> 的快路径时，要求切片、非连续数组和不同字节序输入都与参考摘要一致。<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1279">#1279</a> 的 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1280">#1280</a> → <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1281">#1281</a> → <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1282">#1282</a> 和 CUDA <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1373">#1373</a> 都要覆盖混合状态完整性，<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1032#issuecomment-8144670385">后缀变化引起的数值差异</a> 需要单独对照。<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1331">#1331</a> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1340">#1340</a> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1341">#1341</a> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1342">#1342</a> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1351">#1351</a> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1353">#1353</a> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1355">#1355</a> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1412">#1412</a> 的执行优化也要遵守同一发布边界。</p>
+<p><strong>Qwen3.5 的图与混合状态</strong>　<code>qwen-3.5</code> 分支已合入 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1408">#1408</a> 的 Prefill 图和 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1394">#1394</a> 的 Decode 图。<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1373">#1373</a> 负责本地历史复用，草稿 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1436">#1436</a> 依赖它，只把最后一个提交当作新增实现。其验证范围是稠密模型、单请求、无约束，Prefill 使用 PIECEWISE。测试要覆盖长提示词捕获时 GDN 槽的全部页表列、变长后缀和超出图桶时的实际执行方式。该结果不能证明 FULL 整图或跨实例恢复已通过。</p>
+<p><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1413">#1413</a> → <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1417">#1417</a> 增加动态 Beam 的图复用，<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1415">#1415</a> 调整 OneLA 状态拷贝。对这两组改动，应另测宽度变化时的子节点状态和无效分支清理。它们不阻塞普通 KV 页搬运。</p>
 <h3>6.4 放置决策和实际迁移</h3>
 <p><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/678">#678</a> 根据访问量、排队、带宽和高低水位判断是否值得复制或迁移。<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/677">#677</a> 负责容量预留、去重、限制并发、核实目标和清理。优先保留原位或复制，只有源副本保护和读者退出均可验证时才允许迁移。超时意味着结果待核对。所有键与分片确认可读后才发布新位置，保留冷却时间，避免反复搬动。</p>
 </section><section id="s07"><h2><span class="no">07</span>故障回退与资源保护<a aria-label="链接至本节" class="anchor" href="#s07">#</a></h2>
@@ -851,7 +904,15 @@
 </tbody>
 </table></div>
 <p><strong>用户历史与普通前缀分别验收。</strong> 目录与版本协议可以先行设计。接入显式用户历史前须通过第 6 节的跨实例失效测试。普通前缀不依赖用户目录或 SSD。</p>
-<h3 id="delivery">8.1 双后端实现顺序<a aria-label="链接至本节" class="anchor" href="#delivery">#</a></h3>
+<h3 id="delivery">8.1 双后端实现顺序<a aria-label="链接至本节" class="anchor" href="#delivery">#</a></h3><figure class="tier-plan" aria-label="分布式 KV Cache 的三个物理阶段">
+<ol>
+ <li><small>第一期 · L1 与 L2</small><strong>同一台主机</strong><span>HBM ↔ 本机 DRAM</span><span>A 退出，B 仍可恢复。再次请求优先用 B 的本卡缓存。</span><a href="#dependencies">查看双端依赖 ↓</a></li>
+ <li><small>第二期 · L3</small><strong>不同主机</strong><span>跨机读取 DRAM</span><span>证明实际从远端恢复，并比较取回、路由和重算的成本。</span><a href="https://github.com/vllm-project/vllm-gr/issues/1435" target="_blank" rel="noopener noreferrer">跨机验证 #1435 ↗</a></li>
+ <li><small>第三期 · L4</small><strong>按需扩容</strong><span>SSD → DRAM → HBM</span><span>用逐出数据判断是否值得保留冷副本，优先后台预热。</span><a href="#locality">查看副本选择 ↑</a></li>
+</ol>
+<figcaption>950DT 与 H20 逐期独立实测，两端都满足同一能力要求后再进入下一期。默认隔离不同后端的对象。</figcaption></figure>
+
+<p><strong>按数据所在位置规划三期。</strong> 第一期验证本卡 HBM 和本机 DRAM，覆盖下表 1、2a、2b。第二期验证跨机 DRAM，对应 3。第三期按容量需求引入 SSD，对应 5。每期都要做并发、失效、取消和监控检查，表中 4 集中验证规模化压力。L2 与 L3 按读端所在位置区分，同一份 DRAM 副本可能对本机是 L2，对另一台机器是 L3。</p>
 <div class="tw req-table" tabindex="0" role="region" aria-label="可横向浏览的对照表"><table class="n3">
 <thead>
 <tr>
@@ -864,7 +925,7 @@
 <tr>
 <td>1 · 本机搬运</td>
 <td><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1421">#1421</a> 统一两种后端的验收条件。昇腾 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1422">#1422</a> 与 CUDA <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1433">#1433</a> 各自实现页搬运，可独立合入。</td>
-<td>两端都已完成页搬运。还要记录完整冷算、本地命中、图回放和故障回归。</td>
+<td>H20 已记录冷算、本卡命中和实际图回放。两端需对齐提交版本，补齐过期回执、异常转移和失败后回收测试。</td>
 </tr>
 <tr>
 <td>2a · 同一引擎</td>
@@ -932,6 +993,7 @@
 </table></div>
 <p><strong>交叉验证</strong>　按<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1426#issuecomment-8247660095">合入顺序讨论</a>分别推进。<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1362">#1362</a> 允许显式历史在没有可用版本时回退冷算。<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1426">#1426</a> 仍检查原始用户历史标记，避免冷算请求误入普通前缀查询。还要组合验证命中、撤销、取消和设备访问结束后的回收。<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1426#issuecomment-8246911802">直接访问设备的建议</a>归入 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1423">#1423</a>，需先证明完整性和失败时的页保护。</p>
 <p><strong>已归并的方案</strong>　原 CUDA 验证记录 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1432">#1432</a> 已归入 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1421">#1421</a>。原注册槽方案 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1427">#1427</a> 已归入 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1423">#1423</a>，代码由 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1424">#1424</a> 统一维护，<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1428">#1428</a> 已关闭且未合入。历史数据保留在原链接，移植后的收益仍需另测。</p>
+<p><strong>依赖实测</strong>　在主干 <code>1be9820b</code> 上，4 个 PR 各有 1 个提交。<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1424">#1424</a> 和 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1426">#1426</a> 分别修改了同一导航文件的不同段落。满足前置条件的 8 种应用顺序均无冲突，最终文件树相同（<code>b70fe02c8bf0</code>）。</p>
 <p><strong>本轮回归</strong>　四个开放 PR 的相关代码组合后，在 H20 的 Linux 环境中通过了全部 78 项测试。其中 30 项检查主机端协议，40 项检查页、前缀和终态处理，8 项实际在 CUDA 上运行。前两组在 CPU 上运行，Store 使用测试替身。尚未用合并发布端实现后的代码复测 950DT 端到端时延或 H20 双实例推理。</p>
 <p><strong>提交粒度</strong>　把契约测试、设备适配、目录扩展、调度记账和故障注入拆成可独立检视的 PR。能复用已有 PR 的优先对齐。<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1130">#1130</a> 与 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1426">#1426</a> 仍为草稿。各分支包含的依赖版本不同，合并前核对设备导入路径、布局协商和取消后的租约回收。<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1130">#1130</a> 的同引擎重置测试与写端退出后的 H20 验证分开记录。</p>
 </section><section id="s09"><h2><span class="no">09</span>验证矩阵与上线判据<a aria-label="链接至本节" class="anchor" href="#s09">#</a></h2>
@@ -996,11 +1058,13 @@
 <h3 id="workloads">9.5 各类业务的对照实验<a aria-label="链接至本节" class="anchor" href="#workloads">#</a></h3>
 <ul>
 <li><strong>OneRec。</strong> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1074#issuecomment-8137687588">#1074 的实测评论</a> 在一张 910B4 上报告四组长输入的复验收益为 45.34%–63.74%，单页恢复却慢 2.89%。这是 OneRec 1.7B 的同引擎逐出恢复数据。重测其 13 组 B=1、单页与 B=4 独立矩阵，记录关闭、启用后未命中、本卡命中、逐出后恢复四种情况。按 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1384">#1384</a> 对齐数据集。</li>
+<li><strong>冷算基线。</strong> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1431">#1431</a> 组合了 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1407">#1407</a> 和 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1411">#1411</a> 的工作。不要重复应用这些补丁。先固定冷算实现和输入，再只改变共享开关。不能把不同版本的 Prefill 加速算作 L2 命中收益。</li>
 <li><strong>Qwen3-30B-A3B。</strong> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1360">#1360</a> 的长历史输入按第 5 节固定。先只改后缀，再改共享段的一个 token。普通前缀与用户版本分组，约束搜索开关分开。记录真实查询量和整图回放次数。</li>
 <li><strong>固定批次。</strong> B=4 同时构造本卡命中、外部命中、普通未命中和读取失败。若回退改变了预算，整批重新准入。取消一个等待对象后，其他对象的引用和结果不能被污染。</li>
 <li><strong>历史回归。</strong> 从 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/390">#390</a> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/400">#400</a> 提取命中时延的分解口径，已关闭未合入的 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/681">#681</a> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1016">#1016</a> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1070">#1070</a> <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/pull/1090">#1090</a> 只作为共享前缀、主机校验、页表布局和回退测试的线索。</li>
 <li><strong>在线流量。</strong> 使用固定到达时间、不同热点倾斜和突发流量。按实际成功复用次数分摊写入成本，报告查询、等待、读取、回放、输出和失败请求。分别统计路由到热实例、主动取回与冷算。</li>
 </ul>
+<p><strong>如何计算保本次数</strong>　<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1425">#1425</a> 的 950DT 早期无约束原型中，含发布的写端为 1,554.64 ms，冷算为 445.19 ms，恢复为 406.32 ms。如果每次独立恢复都能替代一次冷算，写端增加 1,109.45 ms，单次节省 38.87 ms，按均值估算需要 29 次这样的恢复才能获得净收益。后续本卡命中不算作共享池的贡献。这一估算只适用于当时的同步原型。计入当前发布端开销和排队竞争后，需按目标负载重新测量。</p>
 </section><section id="s10"><h2><span class="no">10</span>源码基线与相关设计<a aria-label="链接至本节" class="anchor" href="#s10">#</a></h2>
 <ul>
 <li><code>~/vllm-gr</code> 的 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/tree/75fbba86017e3ba37c6c3e10f6bd7cc46ca5d614">main 快照 75fbba86</a>，<a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/blob/75fbba86017e3ba37c6c3e10f6bd7cc46ca5d614/vllm_gr/v1/core/sched/gr_scheduler.py#L512-L530">GR 本地前缀边界</a> 和 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/blob/75fbba86017e3ba37c6c3e10f6bd7cc46ca5d614/vllm_gr/platforms/npu/gr/user_kv.py#L19-L43">NPU 用户历史图约束</a>。</li>
@@ -1009,15 +1073,15 @@
 <li><p><a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/tree/1be9820b8badae495d3e70fe024c9cf04d24625c">本轮评审基线 1be9820b</a> 与 <a rel="noopener noreferrer" target="_blank" href="https://github.com/vllm-project/vllm-gr/issues/1416">总 RFC #1416</a>。上面的固定快照保留用于追溯早期实现。</p></li>
 </ul>
 <h3 id="sources">10.1 需求与实现索引<a aria-label="链接至索引" class="anchor" href="#sources">#</a></h3>
-<p>2026-12-31 快照涵盖 45 份相关 RFC、45 个开放 PR（含 6 个草稿）、5 个已合入 PR、6 个关闭未合入 PR 和 3 个相关议题。编号链接到原文，状态以采集时为准。相关提案用于澄清需求和试验边界，实际交付以主干代码及双端验证结果为准。</p>
+<p>2026-12-31 快照涵盖 45 份相关 RFC、52 个开放 PR（含 9 个草稿）、7 个已合入 PR、6 个关闭未合入 PR 和 3 个相关议题。编号链接到原文，状态以采集时为准。相关提案用于澄清需求和试验边界，实际交付以主干代码及双端验证结果为准。</p>
 <div id="source-panel">
  <div class="ref-controls" hidden>
    <label>关键词<input id="ref-query" type="search" placeholder="编号、标题或作者" autocomplete="off"></label>
-   <label>需求主题<select id="ref-topic"><option value="">全部主题</option><option value="用户历史与快照">用户历史与快照（21）</option><option value="实例共享与设备传输">实例共享与设备传输（16）</option><option value="调度、图执行与迁移">调度、图执行与迁移（24）</option><option value="模型与复用边界">模型与复用边界（25）</option><option value="性能、精度与回归">性能、精度与回归（18）</option></select></label>
-   <label>类型与状态<select id="ref-type"><option value="">全部状态</option><option value="openPR">开放 PR（含 6 个草稿，共 45 个）</option><option value="RFC">全部 RFC（45）</option><option value="RFC · 讨论中">RFC · 讨论中（39）</option><option value="RFC · 已关闭">RFC · 已关闭（6）</option><option value="PR · 已合入">PR · 已合入（5）</option><option value="PR · 开放">PR · 开放（39）</option><option value="PR · 草稿">PR · 草稿（6）</option><option value="PR · 关闭未合入">PR · 关闭未合入（6）</option><option value="议题 · 已关闭">议题 · 已关闭（3）</option></select></label>
+   <label>需求主题<select id="ref-topic"><option value="">全部主题</option><option value="用户历史与快照">用户历史与快照（21）</option><option value="实例共享与设备传输">实例共享与设备传输（16）</option><option value="调度、图执行与迁移">调度、图执行与迁移（24）</option><option value="模型与复用边界">模型与复用边界（31）</option><option value="性能、精度与回归">性能、精度与回归（21）</option></select></label>
+   <label>类型与状态<select id="ref-type"><option value="">全部状态</option><option value="openPR">开放 PR（含 9 个草稿，共 52 个）</option><option value="RFC">全部 RFC（45）</option><option value="RFC · 讨论中">RFC · 讨论中（39）</option><option value="RFC · 已关闭">RFC · 已关闭（6）</option><option value="PR · 已合入">PR · 已合入（7）</option><option value="PR · 开放">PR · 开放（43）</option><option value="PR · 草稿">PR · 草稿（9）</option><option value="PR · 关闭未合入">PR · 关闭未合入（6）</option><option value="议题 · 已关闭">议题 · 已关闭（3）</option></select></label>
    <button id="ref-clear" type="button">清除筛选</button>
  </div>
- <div class="ref-summary"><output id="ref-count" aria-live="polite">共 104 项</output><a href="#requirements">返回需求对照 ↑</a></div>
+ <div class="ref-summary"><output id="ref-count" aria-live="polite">共 113 项</output><a href="#requirements">返回需求对照 ↑</a></div>
  <div class="ref-list" role="list" aria-label="相关 RFC、议题和代码">
 <div class="ref-row RFC" role="listitem" data-cat="RFC" data-topic="用户历史与快照" data-type="RFC · 讨论中">
  <a href="https://github.com/vllm-project/vllm-gr/issues/520" target="_blank" rel="noopener noreferrer"><b>#520</b> [RFC]: User-Level KV Cache Management with HBM Residency and Mooncake Snapshots</a>
@@ -1169,15 +1233,21 @@
 <div class="ref-row merged" role="listitem" data-cat="merged" data-topic="调度、图执行与迁移" data-type="PR · 已合入">
  <a href="https://github.com/vllm-project/vllm-gr/pull/1380" target="_blank" rel="noopener noreferrer"><b>#1380</b> [Refactor][Engine] Separate Beam batch preparation from scheduler admission</a>
  <div><span>PR · 已合入</span> <span>调度、图执行与迁移</span> <span>@parallel-star8</span></div></div>
+<div class="ref-row merged" role="listitem" data-cat="merged" data-topic="模型与复用边界" data-type="PR · 已合入">
+ <a href="https://github.com/vllm-project/vllm-gr/pull/1394" target="_blank" rel="noopener noreferrer"><b>#1394</b> [CUDA][V2] Share Decode CUDA graphs across Qwen3.5 Beam steps</a>
+ <div><span>PR · 已合入</span> <span>模型与复用边界</span> <span>@moonlightleaf</span></div></div>
+<div class="ref-row merged" role="listitem" data-cat="merged" data-topic="模型与复用边界" data-type="PR · 已合入">
+ <a href="https://github.com/vllm-project/vllm-gr/pull/1408" target="_blank" rel="noopener noreferrer"><b>#1408</b> [CUDA][V2] Enable Prefill CUDA graphs for Qwen3.5 Beam Search</a>
+ <div><span>PR · 已合入</span> <span>模型与复用边界</span> <span>@moonlightleaf</span></div></div>
 <div class="ref-row openPR" role="listitem" data-cat="openPR" data-topic="调度、图执行与迁移" data-type="PR · 草稿">
  <a href="https://github.com/vllm-project/vllm-gr/pull/1126" target="_blank" rel="noopener noreferrer"><b>#1126</b> [Refactor] Own GR scheduler, KV cache scopes and EngineCore lifecycle</a>
  <div><span>PR · 草稿</span> <span>调度、图执行与迁移</span> <span>@parallel-star8</span></div></div>
 <div class="ref-row openPR" role="listitem" data-cat="openPR" data-topic="调度、图执行与迁移" data-type="PR · 草稿">
  <a href="https://github.com/vllm-project/vllm-gr/pull/1238" target="_blank" rel="noopener noreferrer"><b>#1238</b> [Refactor][Engine] Move Beam submission into GR clients and isolate EngineCore compatibility</a>
  <div><span>PR · 草稿</span> <span>调度、图执行与迁移</span> <span>@parallel-star8</span></div></div>
-<div class="ref-row openPR" role="listitem" data-cat="openPR" data-topic="调度、图执行与迁移" data-type="PR · 草稿">
+<div class="ref-row openPR" role="listitem" data-cat="openPR" data-topic="调度、图执行与迁移" data-type="PR · 开放">
  <a href="https://github.com/vllm-project/vllm-gr/pull/1327" target="_blank" rel="noopener noreferrer"><b>#1327</b> [Refactor][Scheduler] Scope native waiting queues to the active Beam session</a>
- <div><span>PR · 草稿</span> <span>调度、图执行与迁移</span> <span>@parallel-star8</span></div></div>
+ <div><span>PR · 开放</span> <span>调度、图执行与迁移</span> <span>@parallel-star8</span></div></div>
 <div class="ref-row openPR" role="listitem" data-cat="openPR" data-topic="调度、图执行与迁移" data-type="PR · 开放">
  <a href="https://github.com/vllm-project/vllm-gr/pull/1382" target="_blank" rel="noopener noreferrer"><b>#1382</b> [Refactor][Engine] Call GR session helpers directly from Beam frontends</a>
  <div><span>PR · 开放</span> <span>调度、图执行与迁移</span> <span>@parallel-star8</span></div></div>
@@ -1277,6 +1347,18 @@
 <div class="ref-row openPR" role="listitem" data-cat="openPR" data-topic="模型与复用边界" data-type="PR · 开放">
  <a href="https://github.com/vllm-project/vllm-gr/pull/1412" target="_blank" rel="noopener noreferrer"><b>#1412</b> [Perf][CUDA][qwen3.5] Enable FULL Prefill CUDA graphs for Triton/FLA GDN</a>
  <div><span>PR · 开放</span> <span>模型与复用边界</span> <span>@1iyouzhen</span></div></div>
+<div class="ref-row openPR" role="listitem" data-cat="openPR" data-topic="模型与复用边界" data-type="PR · 草稿">
+ <a href="https://github.com/vllm-project/vllm-gr/pull/1436" target="_blank" rel="noopener noreferrer"><b>#1436</b> [CUDA][V2] Support CUDA graphs with user-history reuse for Qwen3.5</a>
+ <div><span>PR · 草稿</span> <span>模型与复用边界</span> <span>@leoniescape</span></div></div>
+<div class="ref-row openPR" role="listitem" data-cat="openPR" data-topic="模型与复用边界" data-type="PR · 开放">
+ <a href="https://github.com/vllm-project/vllm-gr/pull/1413" target="_blank" rel="noopener noreferrer"><b>#1413</b> [Perf][CUDA][qwen-3.5] Backport V2 dynamic Beam graph reuse from #959</a>
+ <div><span>PR · 开放</span> <span>模型与复用边界</span> <span>@moonlightleaf</span></div></div>
+<div class="ref-row openPR" role="listitem" data-cat="openPR" data-topic="模型与复用边界" data-type="PR · 草稿">
+ <a href="https://github.com/vllm-project/vllm-gr/pull/1417" target="_blank" rel="noopener noreferrer"><b>#1417</b> [CUDA][V2] Enable dynamic Beam Search for Qwen3.5</a>
+ <div><span>PR · 草稿</span> <span>模型与复用边界</span> <span>@moonlightleaf</span></div></div>
+<div class="ref-row openPR" role="listitem" data-cat="openPR" data-topic="模型与复用边界" data-type="PR · 草稿">
+ <a href="https://github.com/vllm-project/vllm-gr/pull/1415" target="_blank" rel="noopener noreferrer"><b>#1415</b> [Perf][CUDA][qwen3.5] V-subtile OneLA GDN decode and balance raw-frame writes</a>
+ <div><span>PR · 草稿</span> <span>模型与复用边界</span> <span>@1iyouzhen</span></div></div>
 <div class="ref-row RFC" role="listitem" data-cat="RFC" data-topic="性能、精度与回归" data-type="RFC · 已关闭">
  <a href="https://github.com/vllm-project/vllm-gr/issues/1080" target="_blank" rel="noopener noreferrer"><b>#1080</b> [RFC] Post-0.34 upstream compatibility hardening: private API contracts, NPU runner binding, and graph memory budgeting</a>
  <div><span>RFC · 已关闭</span> <span>性能、精度与回归</span> <span>@DINGEde</span></div></div>
@@ -1325,6 +1407,15 @@
 <div class="ref-row openPR" role="listitem" data-cat="openPR" data-topic="性能、精度与回归" data-type="PR · 开放">
  <a href="https://github.com/vllm-project/vllm-gr/pull/1361" target="_blank" rel="noopener noreferrer"><b>#1361</b> [Perf][Ascend] Reduce Qwen3-30B-A3B E2E beam search latency on 950DT</a>
  <div><span>PR · 开放</span> <span>性能、精度与回归</span> <span>@candanzg</span></div></div>
+<div class="ref-row openPR" role="listitem" data-cat="openPR" data-topic="性能、精度与回归" data-type="PR · 开放">
+ <a href="https://github.com/vllm-project/vllm-gr/pull/1407" target="_blank" rel="noopener noreferrer"><b>#1407</b> [Perf][Beam] Reduce prompt packing, Ascend prefill and full output overhead</a>
+ <div><span>PR · 开放</span> <span>性能、精度与回归</span> <span>@Lucasdong05351</span></div></div>
+<div class="ref-row openPR" role="listitem" data-cat="openPR" data-topic="性能、精度与回归" data-type="PR · 草稿">
+ <a href="https://github.com/vllm-project/vllm-gr/pull/1411" target="_blank" rel="noopener noreferrer"><b>#1411</b> [Perf][Ascend] Fuse compact catalog score preparation</a>
+ <div><span>PR · 草稿</span> <span>性能、精度与回归</span> <span>@Lucasdong05351</span></div></div>
+<div class="ref-row openPR" role="listitem" data-cat="openPR" data-topic="性能、精度与回归" data-type="PR · 开放">
+ <a href="https://github.com/vllm-project/vllm-gr/pull/1431" target="_blank" rel="noopener noreferrer"><b>#1431</b> [Perf][Ascend] Optimize cold prefill and offline OneRec Beam Search on 950</a>
+ <div><span>PR · 开放</span> <span>性能、精度与回归</span> <span>@Lucasdong05351</span></div></div>
 <div class="ref-row closed" role="listitem" data-cat="closed" data-topic="性能、精度与回归" data-type="PR · 关闭未合入">
  <a href="https://github.com/vllm-project/vllm-gr/pull/681" target="_blank" rel="noopener noreferrer"><b>#681</b> example(beam): add shared-prefix cache benchmark workload</a>
  <div><span>PR · 关闭未合入</span> <span>性能、精度与回归</span> <span>@zhiweiyi11</span></div></div>
