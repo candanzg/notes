@@ -229,6 +229,7 @@ footer .i{width:15px;height:15px;transform:rotate(-90deg)}
     </div>
   </div>
   <nav id="quick" class="quick" aria-label="跳到分类">
+    <a href="#distributed-kvc">分布式 KV Cache</a>
     <a href="#h20">框架对比</a>
     <a href="#tools">工具</a>
     <a href="#design">优化方案</a>
@@ -237,6 +238,13 @@ footer .i{width:15px;height:15px;transform:rotate(-90deg)}
   </nav>
   <p id="matches" role="status" hidden></p>
   <div class="directory" id="entries">
+    <section class="group guide" id="distributed-kvc" aria-labelledby="title-distributed-kvc">
+      <h3 id="title-distributed-kvc"><svg class="i" aria-hidden="true"><use href="#i-layers"/></svg><span>分布式 KV Cache</span><small>2 项</small></h3>
+      <ul>
+        <li data-tags="vLLM-GR Mooncake KVC KVCache 分布式缓存 前缀缓存 RFC 1416"><a href="vllm-gr/distributed-kvc/"><span><b>设计与实施方案</b><em>从单卡缓存到同机共享，再到跨机复用</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+        <li data-tags="vLLM-GR KVC KVCache Ascend 950DT NPU HBM DRAM NUMA 搬运 数据 CSV"><a href="vllm-gr/distributed-kvc/phase1/"><span><b>第一阶段 · 单卡搬运实测</b><em>950DT 的 HBM 与 DRAM 双向传输，38 组场景、1,690 次往返</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+      </ul>
+    </section>
     <section class="group guide" id="h20" aria-labelledby="title-h20">
       <h3 id="title-h20"><svg class="i" aria-hidden="true"><use href="#i-bars"/></svg><span>框架对比</span><small>1 项</small></h3>
       <ul>
@@ -259,7 +267,7 @@ footer .i{width:15px;height:15px;transform:rotate(-90deg)}
     <section class="group" id="design" aria-labelledby="title-design">
       <h3 id="title-design"><svg class="i" aria-hidden="true"><use href="#i-layers"/></svg><span>优化方案</span><small>5 项</small></h3>
       <ul>
-        <li data-tags="KVC prefix cache 分布式缓存 缓存命中 复用 KVCache"><a href="vllm-gr/qwen3-30b-a3b/proposals.html#distributed-kvc"><span><b>分布式 KV Cache</b><em>跨实例复用用户历史与四卡回填</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
+        <li data-tags="KVC prefix cache 分布式缓存 缓存命中 复用 KVCache"><a href="vllm-gr/qwen3-30b-a3b/proposals.html#distributed-kvc"><span><b>Qwen3 缓存优化</b><em>跨实例复用用户历史与四卡回填</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
         <li data-tags="并行策略 HCCL KV 通信 多卡 分布式"><a href="vllm-gr/qwen3-30b-a3b/parallel.html"><span><b>四卡并行切分</b><em>Prefill 分页，Decode 分配 Beam</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
         <li data-tags="W13 SwiGLU Attention GMM MoE QKV 预填充"><a href="vllm-gr/qwen3-30b-a3b/prefill.html"><span><b>Prefill 与算子融合</b><em>跟踪 48 层注意力和专家矩阵乘</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
         <li data-tags="性能调优 方案 GMM W13 SwiGLU 实验 算子融合"><a href="vllm-gr/qwen3-30b-a3b/proposals.html#A"><span><b>算子与运行时优化</b><em>Attention、MoE 与图执行实验</em></span><svg class="i" aria-hidden="true"><use href="#i-go"/></svg></a></li>
