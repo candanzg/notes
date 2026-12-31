@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>950DT 单卡 KV 页搬运验证 · vLLM-GR 分布式 KV Cache</title>
+<style>
+*{box-sizing:border-box}html{scroll-padding-top:22px;scroll-behavior:smooth}body{--ink:#142e3e;--sub:#506676;--sea:#006b66;--light:#e6f4f1;--edge:#d8e1e3;--slate:#f3f6f5;background:#f4f6f5;color:var(--ink);font-family:"Segoe UI","Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC",sans-serif;font-size:16px;line-height:1.88;overflow-wrap:anywhere;margin:0;text-rendering:optimizeLegibility}a{color:var(--sea);text-underline-offset:4px;text-decoration-thickness:1px}a:hover{color:#154368}button,a,input,select{accent-color:var(--sea)}button,select{font:inherit}button{border:1px solid var(--edge);color:var(--ink);background:white;border-radius:7px;padding:.4rem .85rem;cursor:pointer}button:hover{background:var(--light)}:focus-visible{outline:3px solid #b7660a;outline-offset:2px}#progress{position:fixed;z-index:30;top:0;left:0;background:#11ad98;height:3px;width:0}.frame{max-width:1450px;margin:0 auto;display:grid;grid-template-columns:252px minmax(0,1fr);gap:34px;padding:30px 3.1% 80px}aside{position:sticky;top:26px;align-self:start;max-height:calc(100vh - 46px);overflow:auto;padding:16px 5px 18px 0}.brand{display:flex;align-items:center;gap:11px;padding-left:8px;font-weight:750;font-size:23px;letter-spacing:-1px;color:var(--ink);text-decoration:none}.logo{display:flex;gap:3px;align-items:center}.logo i{display:block;background:#008878;border-radius:3px;height:29px;width:8px;transform:skewY(-25deg)}.logo i:first-child{height:16px}.logo i:last-child{height:22px;background:#213d54}.kicker{font:600 11px/1.5 Consolas,monospace;letter-spacing:1.6px;text-transform:uppercase}aside .kicker{margin:14px 0 20px 9px;color:var(--sub)}nav a{display:flex;align-items:center;gap:11px;padding:9px 10px;border-radius:6px;color:#495e6b;line-height:1.6;text-decoration:none;font-size:14px;margin-bottom:3px}nav a span,.no{font:600 13px/1.4 Consolas,monospace;color:#74888e;letter-spacing:.8px}nav a[aria-current=true]{color:#00564f;background:#dcece7;font-weight:700}nav a:hover{background:#e7eeeb}nav a[aria-current=true] span{color:#006b66}.sideActions{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0 8px;font-size:13px;align-items:center}.sideActions a{text-decoration:none;color:var(--ink);border:1px solid var(--edge);border-radius:7px;padding:.4rem .85rem;background:white}.sideActions a:hover{background:var(--light)}main{min-width:0}.hero{color:white;position:relative;isolation:isolate;background:#102e40;overflow:hidden;border-radius:16px;padding:clamp(28px,4vw,54px)}.hero:after{content:"";position:absolute;inset:0;z-index:-1;background-image:radial-gradient(circle,#c5ede322 1px,transparent 1.4px);background-size:17px 17px;mask-image:linear-gradient(110deg,transparent 34%,black)}.meta{display:flex;align-items:center;justify-content:space-between;gap:14px;color:#a6e4d9}.meta .kicker{font-size:12px}.draft{color:#f0d9a4;font-size:13px;border:1px solid #b2a68077;padding:3px 12px;border-radius:25px}.hero h1{font-weight:700;letter-spacing:-1.3px;font-size:clamp(31px,3.35vw,48px);line-height:1.28;margin:30px 0 18px}.hero h1 span{font-size:.68em;color:#93d8c9;letter-spacing:.8px;font-weight:550}.hero p{max-width:725px;color:#dce9ec;font-size:16px;line-height:1.88;margin:0}.hero p strong{color:white}.ribbon{display:flex;gap:0 16px;flex-wrap:wrap;align-items:center;margin-top:30px;border-top:1px solid #8ca8b144;padding-top:17px;font-size:13px;color:#bbd6dc}.ribbon a{color:#d2f1ec}.ribbon b{color:#6addc2;margin-left:auto;font-weight:600}.paper{border:1px solid #dce3e3;margin-top:20px;background:#fff;border-radius:14px;padding:clamp(20px,3.6vw,50px);box-shadow:0 4px 14px #112b3803}section+section{border-top:1px solid #cfddde;margin-top:55px;padding-top:45px}section h2{display:flex;align-items:center;gap:14px;line-height:1.42;font-size:clamp(23px,2.15vw,29px);letter-spacing:-.45px;margin:0 0 20px;font-weight:680}.no{color:var(--sea);border-top:3px solid #168d7c;padding-top:5px;font-size:16px;min-width:30px}.anchor{font-size:15px;color:#668b8a;visibility:hidden;text-decoration:none}h2:hover .anchor,.anchor:focus{visibility:visible}h3{font-size:20px;line-height:1.55;letter-spacing:-.3px;margin:33px 0 14px;color:#1b4253}p{margin:14px 0}p,li{color:#2b4453}strong{color:var(--ink)}ol,ul{margin:12px 0;padding-left:1.5em}li{padding-left:5px;margin:10px 0}li::marker{color:#00766b;font-weight:bold}p code,li code,td code{font: .9em/1.65 Consolas,monospace;background:#f1f5f6;border-radius:4px;padding:2px 4px;color:#12485a;overflow-wrap:anywhere}pre{white-space:pre-wrap;background:#142f40;color:#dbf4ed;padding:20px 23px;border-radius:9px;font:14px/1.95 Consolas,"Microsoft YaHei",monospace}pre code{font:inherit}.tw{margin:20px 0;overflow:auto;border:1px solid var(--edge);border-radius:9px}table{font-size:14.4px;text-align:left;line-height:1.75;border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{vertical-align:top;border-bottom:1px solid var(--edge);padding:12px 14px;min-width:90px}th{background:#e9f2f0;color:#164d4b;font-weight:660}tr:last-child td{border-bottom:0}tbody tr:nth-child(even) td{background:#f8faf9}tbody tr:hover td{background:#f0f9f6}td:first-child{font-weight:600;color:#153e50;min-width:117px}
+table{min-width:575px}td,th{padding:11px 12px;min-width:0;text-align:right;white-space:nowrap}td:first-child,th:first-child{min-width:0;text-align:left}
+.hero h1{margin:22px 0 12px}.hero h1 span{display:block;margin-bottom:.4em;font-size:.6em}
+.hero .ribbon{margin-top:22px}.hero .ribbon b{margin-left:0}.hero p{max-width:790px}
+.footnote,.scope{font-size:14px;color:#4b6372;line-height:1.8}.scope{background:#f3f7f7;border-left:3px solid #68868e;padding:13px 17px;border-radius:0 7px 7px 0}
+strong em{font-style:normal;color:var(--sea)}
+.chart{padding:22px 24px;margin:20px 0;background:#f8fbfa;border:1px solid var(--edge);border-radius:12px;font-size:14px}
+.chart header,.keys,.pick,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.pick label{display:flex;gap:6px;align-items:center;font-size:13px;color:#365262}
+select{background:white;color:var(--ink);border:1px solid #b8cccb;border-radius:6px;padding:6px 7px;font-weight:550}
+.row{display:grid;grid-template-columns:5.8em 1fr 4.6em;align-items:center;gap:10px;margin:15px 0;line-height:1.45}
+.row b{font-variant-numeric:tabular-nums;text-align:right}
+.track{border-radius:3px;background:#e3ecec}
+.bar{height:15px;background:#365973;border-radius:3px}
+.row:nth-child(2) .bar,.row:nth-child(4) .bar{background:#b67637}
+.row:nth-child(3) .bar,.row:nth-child(5) .bar{background:#008375}
+.row:nth-child(3),.row:nth-child(5){color:var(--sea)}
+.readout{display:block;margin:21px 0 0;border-top:1px solid #d3dfdf;padding:13px 0 0;color:#075f59;font-weight:630}
+.path{display:flex;align-items:center;justify-content:space-between;gap:7px;margin:20px 0 12px;text-align:center}
+.path strong{display:block}.path small{color:#466272;font-size:13px}
+.path>div{flex:1;background:#eef4f5;border:1px solid #d3e4e6;padding:17px 8px;border-radius:8px;line-height:1.65;font-size:15px}
+.path>div:nth-of-type(2){background:#e6f4f1;border-color:#b7dfd7}
+.path span{color:var(--sea);font-size:23px}.keys{margin:20px 0 12px;justify-content:flex-start}.keys a{font-size:14px;padding:9px 15px;border-radius:7px;border:1px solid var(--sea);font-weight:600;text-decoration:none}.keys a:first-child{color:white;background:var(--sea)}
+footer{color:var(--sub);margin-top:20px;padding:2px 6px;font-size:14px}
+@media(max-width:1080px){.frame{display:block;max-width:1050px;margin:auto;padding:16px 4% 45px}aside{position:static;overflow:visible;max-height:none;padding:0 0 16px}.brand{padding:0}aside .kicker,.sideActions{display:none}nav{display:flex;gap:4px;flex-wrap:wrap;margin-top:10px}nav a{padding:5px 8px;font-size:13px}nav a span{display:none}}
+@media(max-width:640px){.frame{padding:16px 12px 35px}.paper{padding:21px 15px}.hero{padding:21px}.hero h1{font-size:28px}.hero .meta{font-size:13px}.hero .meta .kicker{font-size:10px}.hero p{font-size:15px}.ribbon{gap:3px 13px}.chart{padding:15px 12px}.row{grid-template-columns:4.6em 1fr 3.9em;gap:7px;font-size:13px}.path{flex-direction:column}.path span{transform:rotate(90deg);line-height:1}.path div{width:100%}.chart header{gap:14px}.pick{gap:7px}section+section{margin-top:34px;padding-top:32px}section h2{font-size:21px;gap:9px}.brand{font-size:20px}nav a{padding:3px 5px}body{font-size:15px}.tw{margin:15px 0}td,th{font-size:13px}.meta{gap:10px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media print{body{background:white;font-size:11pt}aside,#progress,.pick,footer{display:none}.frame{display:block;padding:0}.paper{padding:0;border:0}.hero{print-color-adjust:exact}.bar{print-color-adjust:exact}.chart,.tw,.path,li{break-inside:avoid}h2,h3{break-after:avoid}.tw{overflow:visible}table{min-width:0}td,th{font-size:9pt;padding:5px}section+section{margin-top:22px;padding-top:20px}}
+</style>
+</head><body id="top">
+<div id="progress" aria-hidden="true"></div>
+<div class="frame">
+<aside>
+<a class="brand" href="../"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>vLLM-GR</a>
+<div class="kicker">Distributed KV Cache</div><nav aria-label="本页导航"><a href="#s1"><span>01</span>乱序页回读</a><a href="#s2"><span>02</span>连续页带宽</a><a href="#s3"><span>03</span>碎片页整理</a><a href="#s4"><span>04</span>NUMA 与 FP16</a><a href="#s5"><span>05</span>验证与数据</a></nav>
+<div class="sideActions"><a href="../">← 设计方案</a><a href="#data">下载数据</a></div>
+</aside>
+<main>
+<div class="hero">
+<div class="meta"><span class="kicker">PHASE 01 / ASCEND 950DT</span><time datetime="2026-12-31">2026-12-31</time></div>
+<h1><span>分布式 KV Cache · 第一阶段</span>单卡 HBM 与本机 DRAM 之间的 KV 搬运</h1>
+<p>恢复 948 MiB 的乱序 KV 页时，按平面整理后回读耗时从 <strong>80.58 ms</strong> 降到 <strong>21.77 ms</strong>，接近连续页的 <strong>20.33 ms</strong>。三组结果均为 BF16 回读中位数，包含索引操作和流同步。</p>
+<div class="ribbon"><b>38 组逐字节校验通过</b><span>1,690 次计时往返</span><span>4 个 NUMA 节点</span><a href="#data">原始计时 ↓</a></div>
+</div>
+<article class="paper">
+<section id="s1"><h2><span class="no">01</span>乱序页回读为什么慢？</h2>
+<p>48 层模型有 96 个 K、V 平面。79 页完全离散时，逐页复制需要发起 <strong>7,584 次</strong>数据复制调用。把每个平面的 KV 一次搬进 HBM，再按页表散写，调用量降到 <strong>96 次</strong>。</p>
+<figure class="chart">
+<header><strong>BF16 锁页内存 · p50（ms）</strong>
+<div class="pick" hidden id="picker" style="display:none">
+<label>方向<select id="metric"><option value="h2d">回读</option><option value="d2h">写出</option><option value="round_trip">往返</option></select></label>
+<label>载荷<select id="size"><option value="79">948 MiB</option><option value="47">564 MiB</option><option value="8">96 MiB</option></select></label></div></header>
+<div id="chart"><div class="row"><span>连续直拷</span><div class="track"><div class="bar" style="width:25.216%"></div></div><b>20.33</b></div><div class="row"><span>乱序直拷</span><div class="track"><div class="bar" style="width:99.974%"></div></div><b>80.58</b></div><div class="row"><span>乱序整理</span><div class="track"><div class="bar" style="width:27.002%"></div></div><b>21.77</b></div><div class="row"><span>跨步直拷</span><div class="track"><div class="bar" style="width:100.000%"></div></div><b>80.61</b></div><div class="row"><span>跨步整理</span><div class="track"><div class="bar" style="width:26.952%"></div></div><b>21.72</b></div></div>
+<figcaption class="readout" id="note" aria-live="polite">79 页 · 乱序回读中位耗时降低 72.99%，加速 3.70 倍。</figcaption>
+</figure>
+<p class="footnote">写出为 HBM → DRAM，回读为 DRAM → HBM。每组预热 10 次，正式计时 60 次。柱长以零为起点，按当前选项中的最大值缩放。</p>
+<p class="scope">本轮使用真实的 Ascend 950DT 和 GR 页池，写入可重复生成的合成数据。实验只测 KV 搬运，未加载模型权重，也未启动 Mooncake 服务。推理请求还需要查找、分配和计算，不能由此推算端到端加速比。</p>
+</section>
+<section id="s2"><h2><span class="no">02</span>连续页的回读带宽有多高？</h2>
+<p>按 Qwen3-30B-A3B 的配置计算，每张逻辑页包含 48 层、K 和 V 各 4 个头、每头 128 维，每个元素 2 字节，每页 128 个 token，合计 <strong>12 MiB</strong>。</p>
+<p>对于 10,240 个输入 token，保留最后 128 个 token 重算，可从缓存恢复 79 页，共 948 MiB。若 HBM 已有前 32 页，则只需补 47 页，共 564 MiB。下表采用对应载荷，时间单位为 ms。</p>
+<div class="tw" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table><thead><tr><th scope="col">页数</th><th scope="col">载荷 (MiB)</th><th scope="col">写出 p50 / p99</th><th scope="col">回读 p50 / p99</th><th scope="col">往返 p50</th><th scope="col">回读 GB/s</th></tr></thead><tbody>
+<tr><td>1</td><td>12</td><td>1.04 / 1.69</td><td>1.05 / 1.71</td><td>2.10</td><td>11.94</td></tr>
+<tr><td>8</td><td>96</td><td>2.53 / 2.82</td><td>2.53 / 3.43</td><td>5.08</td><td>39.80</td></tr>
+<tr><td>47</td><td>564</td><td>12.33 / 13.21</td><td>12.35 / 13.29</td><td>24.72</td><td>47.87</td></tr>
+<tr><td>79</td><td>948</td><td>20.35 / 21.38</td><td>20.33 / 21.62</td><td>40.71</td><td>48.91</td></tr>
+</tbody></table></div>
+<p>12 MiB 的单页回读有效带宽为 11.94 GB/s。载荷增至 564 MiB 后，连续回读达到 <strong><em>47.87 GB/s</em></strong>，继续增加到 948 MiB 后达到 <strong><em>48.91 GB/s</em></strong>。这两组均只需 96 次数据复制调用。</p>
+</section>
+<section id="s3"><h2><span class="no">03</span>碎片页如何整理？</h2>
+<div class="path" aria-label="回读流程"><div><strong>主机锁页 DRAM</strong><small>按前缀顺序连续存放</small></div><span aria-hidden="true">→</span><div><strong>HBM 单平面暂存区</strong><small>79 页复用 9.875 MiB</small></div><span aria-hidden="true">→</span><div><strong>HBM 目标页</strong><small>按实际页表散写</small></div></div>
+<p>写出时用 <code>index_select</code> 聚集一个 K 或 V 平面后整体复制，回读时用 <code>index_copy_</code> 散写。同一条流依次处理所有平面，因此只需一块暂存区。表内调用数按单方向统计，仅计算 KV 主体复制。计时还包括创建索引、聚集或散写以及同步，单位为 ms。</p>
+<div class="tw" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table><thead><tr><th scope="col">页序</th><th scope="col">页数</th><th scope="col">复制调用次数</th><th scope="col">直接 p50</th><th scope="col">整理 p50</th><th scope="col">整理 p99</th><th scope="col">p50 降幅</th></tr></thead><tbody>
+<tr><td>乱序</td><td>8</td><td>672 → 96</td><td>7.08</td><td>6.15</td><td>7.09</td><td>13.15%</td></tr>
+<tr><td>乱序</td><td>47</td><td>4416 → 96</td><td>46.26</td><td>13.46</td><td>14.47</td><td>70.92%</td></tr>
+<tr><td>乱序</td><td>79</td><td>7584 → 96</td><td>80.58</td><td>21.77</td><td>27.60</td><td>72.99%</td></tr>
+<tr><td>跨步反向</td><td>8</td><td>768 → 96</td><td>8.10</td><td>6.70</td><td>7.42</td><td>17.35%</td></tr>
+<tr><td>跨步反向</td><td>47</td><td>4512 → 96</td><td>47.76</td><td>13.44</td><td>15.57</td><td>71.85%</td></tr>
+<tr><td>跨步反向</td><td>79</td><td>7584 → 96</td><td>80.61</td><td>21.72</td><td>26.63</td><td>73.05%</td></tr>
+</tbody></table></div>
+<p>在 79 页乱序回读中，主机调用阶段的中位耗时从 80.56 ms 降到 6.41 ms。这一阶段可能与设备执行重叠，无法单独还原 DMA 耗时。8 页乱序回读的降幅只有 13.15%。建议连续页直接复制，离散页根据载荷和碎片程度选择是否整理。切换阈值还需用真实页序验证。</p>
+</section>
+<section id="s4"><h2><span class="no">04</span>NUMA 对照与 FP16 补测</h2>
+<h3>普通 DRAM 的位置对照</h3>
+<p>BF16 连续页使用普通内存和阻塞复制。每组预热 10 次，测量 40 次。每格为<strong>写出 / 回读 p50</strong>，单位为 ms。</p>
+<div class="tw" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table><thead><tr><th scope="col">NUMA 节点</th><th scope="col">12 MiB</th><th scope="col">96 MiB</th><th scope="col">564 MiB</th><th scope="col">948 MiB</th></tr></thead><tbody>
+<tr><td>NUMA 0</td><td>4.36 / 3.79</td><td>9.96 / 12.14</td><td>27.57 / 35.92</td><td>63.75 / 71.04</td></tr>
+<tr><td>NUMA 1</td><td>4.70 / 4.34</td><td>10.15 / 12.56</td><td>28.79 / 35.99</td><td>48.58 / 58.62</td></tr>
+<tr><td>NUMA 2</td><td>3.63 / 3.29</td><td>13.41 / 15.22</td><td>52.83 / 57.62</td><td>57.66 / 65.56</td></tr>
+<tr><td>NUMA 3</td><td>3.24 / 2.88</td><td>10.98 / 13.85</td><td>51.62 / 59.45</td><td>53.82 / 62.86</td></tr>
+</tbody></table></div>
+<p class="footnote">各组 CPU 亲和性和普通内存映射的页归属均与目标 NUMA 节点一致。锁页组只确认 CPU 在 NUMA 0，未能确认物理页归属，且采用非阻塞复制后同步。两类实验的差距无法单独归因于 NUMA 或锁页。</p>
+<h3>FP16 的三类页序均通过校验</h3>
+<p>使用锁页内存，连续页直拷，碎片页先整理。每组预热 5 次，测量 15 次。时间单位为 ms。</p>
+<div class="tw" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table><thead><tr><th scope="col">页序</th><th scope="col">页数</th><th scope="col">写出 p50</th><th scope="col">回读 p50</th><th scope="col">往返 p50</th></tr></thead><tbody>
+<tr><td>连续</td><td>8</td><td>2.56</td><td>2.51</td><td>5.08</td></tr>
+<tr><td>连续</td><td>79</td><td>20.33</td><td>20.34</td><td>40.72</td></tr>
+<tr><td>乱序</td><td>8</td><td>3.31</td><td>6.47</td><td>9.88</td></tr>
+<tr><td>乱序</td><td>79</td><td>21.67</td><td>21.82</td><td>43.42</td></tr>
+<tr><td>跨步反向</td><td>8</td><td>3.22</td><td>6.37</td><td>9.75</td></tr>
+<tr><td>跨步反向</td><td>79</td><td>21.63</td><td>21.66</td><td>43.39</td></tr>
+</tbody></table></div>
+</section>
+<section id="s5"><h2><span class="no">05</span>如何验证和复核？</h2>
+<ol>
+<li><strong>验证真实搬运。</strong> 在 GR 的原生 Ascend V2 <code>PagedKVCache</code> 中写入固定种子的 16 位随机数据，先校验源页和主机副本，再覆盖所有设备页。恢复时选用与原页完全不相交的物理页，逐字节核对 96 个平面，同时检查空洞、空页、图暂存页和主机保护区。</li>
+<li><strong>分离校验和计时。</strong> 先完成正确性检查和预热，再按恢复后的页序重复写出和回读。记录页计划、张量操作、复制与同步的墙钟耗时。分配、数据填充和比对均在计时区间之外。计时结束后再次全量校验。</li>
+<li><strong>核对边界条件。</strong> 14 项单元测试通过，其中 6 项覆盖传输和异常，8 项通过模拟调度检查准入、取消、回退及迟到回执。模拟结果只验证状态机逻辑。</li>
+</ol>
+<p class="footnote">运行环境为 Ascend950DT_9574、<a href="https://github.com/vllm-project/vllm-gr/tree/75fbba86017e3ba37c6c3e10f6bd7cc46ca5d614">vLLM-GR 75fbba86</a>、vLLM 0.36.0、PyTorch 2.14.0+cpu 与 torch_npu 2.14.0。实验代码独立于主干，设计背景见 <a href="https://github.com/vllm-project/vllm-gr/issues/1416">RFC #1416</a>。</p>
+<h3 id="data">下载实验数据</h3>
+<div class="keys"><a href="summary.csv" download>统计汇总 · 38 组 ↓</a><a href="samples.csv" download>逐次计时 · 1,690 行 ↓</a></div>
+<p>按 <code>run</code>、<code>dtype</code>、<code>pattern</code> 和 <code>pages</code> 分组即可复核。逐次数据中的 <code>iteration</code> 从 1 开始，所有耗时均为毫秒。<code>enqueue</code> 为主机提交时长，<code>wait</code> 为随后等待当前流完成的时长。<code>round_trip_ms</code> 单独计时，不能由两个方向的中位数相加得到。</p>
+<p>p50 和 p99 在排序后的样本上按 <code>(样本数 − 1) × 分位数</code> 线性插值。有效 GB/s 为有效字节数除以方向 p50（ms）再除以 10<sup>6</sup>。样本量有限，p99 仅用于观察本轮波动。</p>
+</section>
+</article>
+<footer><a href="../">← 返回分布式 KV Cache 设计方案</a><a href="#top">回到顶部 ↑</a></footer>
+</main></div>
+<script>
+"use strict";
+const series={"h2d": {"8": [2.52949, 7.07742, 6.147015, 8.10149, 6.695755], "47": [12.354945, 46.26366, 13.455385, 47.762735, 13.44348], "79": [20.32546, 80.584715, 21.765525, 80.605935, 21.724645]}, "d2h": {"8": [2.53091, 6.93567, 3.0888, 7.909985, 3.240395], "47": [12.33047, 45.12646, 13.28067, 46.546685, 13.25098], "79": [20.346115, 78.7773, 21.588765, 78.562995, 21.589005]}, "round_trip": {"8": [5.081985, 14.03761, 9.280675, 16.001715, 9.877185], "47": [24.717705, 91.337315, 26.872915, 94.40726, 26.731135], "79": [40.70774, 159.064045, 43.41388, 159.036055, 43.35221]}};
+const get=id=>document.getElementById(id);
+const picker=get("picker");
+picker.hidden=false;
+picker.style.display="flex";
+function updateChart(){
+  const key=get("metric").value;
+  const n=get("size").value;
+  const values=series[key][n];
+  const high=Math.max(...values);
+  document.querySelectorAll("#chart .row").forEach((row,i)=>{
+    row.querySelector("b").textContent=values[i].toFixed(2);
+    row.querySelector(".bar").style.width=(100*values[i]/high)+"%";
+  });
+  get("note").textContent=n+" 页 · 乱序"+get("metric").selectedOptions[0].text+"中位耗时降低 "+(100-100*values[2]/values[1]).toFixed(2)+"%，加速 "+(values[1]/values[2]).toFixed(2)+" 倍。";
+}
+picker.addEventListener("change",updateChart);
+const sections=Array.from(document.querySelectorAll("main section"));
+const nav=Array.from(document.querySelectorAll("nav a"));
+function scrollInfo(){
+  const len=document.documentElement.scrollHeight-innerHeight;
+  const fraction=len>0?Math.min(1,Math.max(0,scrollY/len)):0;
+  get("progress").style.width=(fraction*100)+"%";
+  const current=fraction>.997?sections.at(-1):sections.filter(s=>s.getBoundingClientRect().top<innerHeight*.35).pop()||sections[0];
+  nav.forEach(a=>a.setAttribute("aria-current",String(a.hash==="#"+current.id)));
+}
+addEventListener("scroll",scrollInfo,{passive:true});
+addEventListener("resize",scrollInfo);
+scrollInfo();
+updateChart();
+</script></body></html>
